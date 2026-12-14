@@ -22,11 +22,14 @@ let online = null;            // Modul online.js, erst geladen, wenn gebraucht
 const ladeOnline = async () => (online ||= await import('./online.js'));
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FARBE = { w: 'Weiß', b: 'Schwarz' };
-let ki = null;                // Partie gegen den Computer: { farbe (des Computers), denkt, info }
+let ki = null;                // Computerpartie: { farbe: Farbe des Computers oder 'beide' (Bot gegen Bot), pause }
+let denkt = false;            // die Engine rechnet gerade einen Zug (Computer, Bot oder „Engine zieht“)
 // Ziehen darf man lokal immer, online nur mit den eigenen Figuren, wenn man dran ist,
 // gegen den Computer nur, wenn er nicht dran ist.
 const darfZiehen = () => !ergebnis(stellung) && !partie?.zeile?.ergebnis && !partie?.laedt && (!partie || partie.farbe === stellung.amZug)
-  && !(ki && stellung.amZug === ki.farbe);
+  && !kiDran() && !denkt;
+// Ist der Computer mit dem Zug dran (und nicht angehalten)?
+const kiDran = () => !!ki && !ki.pause && (ki.farbe === 'beide' || stellung.amZug === ki.farbe);
 
 // ── Ton (im Browser erzeugt, keine Dateien) ──────────────────────────────────
 let audio = null;
@@ -98,7 +101,9 @@ function zeichne() {
   st.className = 'status' + (ende ? ' ende' : schachK >= 0 ? ' schach' : '');
   const aufgabe = partie?.zeile?.grund === 'Aufgabe' ? partie.zeile.ergebnis : null;
   const amZug = partie?.farbe ? (stellung.amZug === partie.farbe ? `Du bist am Zug (${wer})` : `${wer} am Zug — dein Gegner`)
-    : ki ? (stellung.amZug === ki.farbe ? `${wer} am Zug — Computer denkt …` : `Du bist am Zug (${wer})`)
+    : denkt ? `${wer} am Zug — ${ki ? 'Computer' : 'Engine'} denkt …`
+    : ki?.farbe === 'beide' ? `${wer} am Zug${ki.pause ? ' — angehalten' : ''}`
+    : ki ? `Du bist am Zug (${wer})`
     : `${wer} am Zug`;
   if (aufgabe) st.className = 'status ende';
   st.textContent = aufgabe ? `${aufgabe === '1-0' ? 'Schwarz' : 'Weiß'} hat aufgegeben — ${aufgabe === '1-0' ? 'Weiß' : 'Schwarz'} gewinnt`
@@ -180,17 +185,31 @@ const zahlAus = (k, def, lo, hi) => { const v = Number(localStorage.getItem(k));
 let kiTiefe = zahlAus('moebius-schach:ki-tiefe', 12, 1, 30);
 let rechner = null, kiNr = 0;
 
+let kiInfo = '';               // Tiefe und Bewertung des letzten Engine-Zugs
+
 function zeichneKI() {
   const inhalt = $('#ki-inhalt'), st = $('#ki-status');
   $('#ki-tiefe').disabled = !!partie;
   if (partie) { st.textContent = ''; inhalt.innerHTML = '<p class="leise">Während einer Online-Partie aus.</p>'; return; }
-  st.textContent = ki?.denkt ? 'denkt …' : '';
+  st.textContent = denkt ? 'denkt …' : '';
+  const info = kiInfo ? ` <span class="leise">${esc(kiInfo)}</span>` : '';
+  const einZug = text => `<button data-a="ein-zug"${denkt || kiDran() || ergebnis(stellung) ? ' disabled' : ''}>${text}</button>`;
   inhalt.innerHTML = !ki
-    ? `<div class="knopfreihe"><button class="haupt" data-ki="w">Ich spiele Weiß</button><button data-ki="b">Schwarz</button></div>`
-    : `<p>Du spielst <b>${FARBE[gegner(ki.farbe)]}</b>.${ki.info ? ` <span class="leise">${esc(ki.info)}</span>` : ''}</p>
-       <div class="knopfreihe"><button data-a="ki-ende">Beenden</button></div>`;
+    ? `<div class="knopfreihe"><button class="haupt" data-ki="w">Ich spiele Weiß</button><button data-ki="b">Schwarz</button><button data-ki="beide">Bot gegen Bot</button></div>
+       <div class="knopfreihe">${einZug('▶ Engine zieht')}</div>${info ? `<p>${info}</p>` : ''}`
+    : ki.farbe === 'beide'
+    ? `<p><b>Bot gegen Bot</b>${ki.pause ? ' — angehalten' : ''}.${info}</p>
+       <div class="knopfreihe"><button class="haupt" data-a="pause">${ki.pause ? '▶ Weiter' : '⏸ Pause'}</button>${ki.pause ? einZug('Ein Zug') : ''}<button data-a="ki-ende">Beenden</button></div>`
+    : `<p>Du spielst <b>${FARBE[gegner(ki.farbe)]}</b>.${info}</p>
+       <div class="knopfreihe">${einZug('▶ Für mich ziehen')}<button data-a="ki-ende">Beenden</button></div>`;
   inhalt.querySelectorAll('[data-ki]').forEach(b => b.onclick = () => kiStarten(b.dataset.ki));
-  inhalt.querySelector('[data-a=ki-ende]')?.addEventListener('click', () => { kiStoppen(); ki = null; zeichne(); });
+  inhalt.querySelector('[data-a=ein-zug]')?.addEventListener('click', () => engineZieht(true));
+  inhalt.querySelector('[data-a=pause]')?.addEventListener('click', () => {
+    ki.pause = !ki.pause;
+    if (ki.pause) kiStoppen(); else kiInfo = '';
+    zeichne(); kiZiehen();
+  });
+  inhalt.querySelector('[data-a=ki-ende]')?.addEventListener('click', () => { kiStoppen(); ki = null; kiInfo = ''; zeichne(); });
 }
 
 // Regler: Wert anzeigen, merken; gilt ab dem nächsten Computerzug
@@ -202,10 +221,11 @@ function regler(id, wert, setze) {
 }
 regler('ki-tiefe', kiTiefe, v => { kiTiefe = v; localStorage.setItem('moebius-schach:ki-tiefe', v); });
 
-function kiStarten(farbeMensch) {
+function kiStarten(wahl) {
   kiStoppen();
-  ki = { farbe: gegner(farbeMensch), denkt: false, info: '' };
-  stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = farbeMensch === 'b';
+  ki = { farbe: wahl === 'beide' ? 'beide' : gegner(wahl), pause: false };
+  kiInfo = '';
+  stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = wahl === 'b';
   zeichne();
   kiZiehen();
 }
@@ -213,7 +233,7 @@ function kiStarten(farbeMensch) {
 // laufende Rechnung abbrechen (der Thread wird beendet, sein Ergebnis verworfen)
 function kiStoppen() {
   kiNr++;
-  if (ki?.denkt) { rechner?.terminate(); rechner = null; ki.denkt = false; }
+  if (denkt) { rechner?.terminate(); rechner = null; denkt = false; }
 }
 
 function rechne(daten) {
@@ -231,23 +251,42 @@ const bewertungText = r => r.matt
   ? `Matt in ${Math.abs(r.matt)} für ${r.matt > 0 ? 'Weiß' : 'Schwarz'}`
   : `Bewertung ${r.wert > 0 ? '+' : r.wert < 0 ? '−' : '±'}${(Math.abs(r.wert) / 100).toFixed(1).replace('.', ',')}`;
 
-async function kiZiehen() {
-  if (!ki || partie || ki.denkt || stellung.amZug !== ki.farbe || ergebnis(stellung)) return;
+// Stellung ohne Zugzähler, um Wiederholungen zu erkennen
+const schluessel = s => s.amZug + (s.ep?.feld ?? '') + s.brett.map(f => (f ? f.c + f.t + (f.o < 0 ? '-' : '') + (f.bewegt ? '' : '*') : '.')).join('');
+
+// Computer zieht, wenn er dran ist (nach jedem Zug aufgerufen)
+function kiZiehen() {
+  if (!kiDran() || partie || denkt || ergebnis(stellung)) return;
+  if (ki.farbe === 'beide') {
+    // Bot gegen Bot: bei dreifacher Wiederholung anhalten, sonst drehen sie sich ewig
+    const k = schluessel(stellung);
+    if (verlauf.filter(v => schluessel(v.vorher) === k).length >= 2) {
+      ki.pause = true; kiInfo = 'Stellung dreimal wiederholt — angehalten.'; zeichne(); return;
+    }
+  }
+  engineZieht(false);
+}
+
+// Engine rechnet den besten Zug mit der eingestellten Tiefe und spielt ihn
+async function engineZieht(einmal) {
+  if (partie || denkt || ergebnis(stellung)) return;
   const nr = ++kiNr, start = performance.now(), vorher = stellung;
-  ki.denkt = true;
+  denkt = true;
   zeichne();
   try {
     const r = await rechne({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: { tiefe: kiTiefe, zeit: 120000 } });
-    await new Promise(ok => setTimeout(ok, Math.max(0, 350 - (performance.now() - start))));   // nicht schneller als ein Blinzeln
-    if (nr !== kiNr || !ki || stellung !== vorher) return;
-    ki.denkt = false;
+    // nicht schneller als ein Blinzeln; Bot gegen Bot etwas langsamer, damit man zusehen kann
+    const mindest = ki?.farbe === 'beide' && !einmal ? 800 : 350;
+    await new Promise(ok => setTimeout(ok, Math.max(0, mindest - (performance.now() - start))));
+    if (nr !== kiNr || stellung !== vorher) return;
+    denkt = false;
     const zug = r && legaleZuege(stellung).find(m => m.von === r.von && m.nach === r.nach);
-    if (!zug) { ki.info = 'Kein Zug gefunden.'; zeichne(); return; }
-    ki.info = `Tiefe ${r.tiefe} · ${bewertungText(r)}`;
+    if (!zug) { kiInfo = 'Kein Zug gefunden.'; zeichne(); return; }
+    kiInfo = `Tiefe ${r.tiefe} · ${bewertungText(r)}`;
     fuehreAus(zug, 'q');
   } catch (err) {
-    if (nr !== kiNr || !ki) return;
-    ki.denkt = false; ki.info = `Fehler: ${err.message}`; zeichne();
+    if (nr !== kiNr) return;
+    denkt = false; kiInfo = `Fehler: ${err.message}`; zeichne();
   }
 }
 
@@ -516,7 +555,7 @@ async function neuLaden() {
 }
 
 async function onlineStarten(id) {
-  kiStoppen(); ki = null;
+  kiStoppen(); ki = null; kiInfo = '';
   partie?.abmelden?.();
   partie = { id, farbe: null, gegnerDa: false, laedt: true };
   zeichne();
@@ -634,14 +673,16 @@ addEventListener('pointerup', e => {
 });
 
 // ── Knöpfe ───────────────────────────────────────────────────────────────────
-$('#neu').onclick = () => { kiStoppen(); stellung = startStellung(naht); verlauf = []; auswahl = null; zeichne(); kiZiehen(); };
+$('#neu').onclick = () => { kiStoppen(); if (ki) ki.pause = false; kiInfo = ''; stellung = startStellung(naht); verlauf = []; auswahl = null; zeichne(); kiZiehen(); };
 $('#zurueck').onclick = () => {
   kiStoppen();
   let v = verlauf.pop();
   if (!v) return;
   stellung = v.vorher;
-  // gegen den Computer bis zum eigenen Zug zurück (seine Antwort und den eigenen Zug)
-  if (ki && stellung.amZug === ki.farbe && verlauf.length) { v = verlauf.pop(); stellung = v.vorher; }
+  // gegen den Computer bis zum eigenen Zug zurück (seine Antwort und den eigenen Zug);
+  // Bot gegen Bot hält an, damit man sich die Stellung ansehen kann
+  if (ki?.farbe === 'beide') ki.pause = true;
+  else if (ki && stellung.amZug === ki.farbe && verlauf.length) { v = verlauf.pop(); stellung = v.vorher; }
   auswahl = null; zeichne();
   kiZiehen();
 };

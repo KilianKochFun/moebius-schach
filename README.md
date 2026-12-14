@@ -18,6 +18,11 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
 - Karte „Gegen den Computer“: Tiefe einstellen (1–30 Halbzüge; 1–4 leicht, ab 16 stark, ab 22
   dauert ein Zug oft Sekunden), dann Weiß oder Schwarz. „Zug zurück“ nimmt die Antwort des
   Computers und den eigenen Zug zurück.
+- „▶ Engine zieht“ spielt in der aktuellen Stellung den besten Zug für die Seite am Zug (gegen den
+  Computer: „▶ Für mich ziehen“, er antwortet dann).
+- „Bot gegen Bot“: Die Engine spielt beide Seiten mit der eingestellten Tiefe, mindestens 0,8 s pro
+  Zug. Pause/Weiter, in der Pause „Ein Zug“ oder selbst ziehen; „Zug zurück“ hält an. Bei
+  dreifacher Wiederholung hält sie von selbst an.
 - Bewertungsbalken links vom Brett: Nach jedem Zug rechnet die Engine in einem zweiten Worker bis
   zur „Balken-Tiefe“ (8–30, Regler unter dem Brett); darunter steht die erreichte Tiefe. Füllung nach
   Gewinnchance wie bei lichess, „M3“ = Matt in 3. Knopf „Bewertung“ schaltet ihn ab; online aus.
