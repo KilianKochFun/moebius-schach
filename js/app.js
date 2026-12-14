@@ -123,9 +123,11 @@ function zeichne() {
   $('#zugzahl').textContent = verlauf.length ? `${verlauf.length} Halbzüge` : '';
   $('#zurueck').disabled = !verlauf.length || !!partie;
   $('#neu').disabled = !!partie;
+  $('#bewertung').disabled = !!partie;
   zeichneKI();
   zeichneOnline();
   zeichneNaht();
+  analysiere();
   if (gleich(stellung.naht, MOEBIUS)) band?.zeige(stellung, letzter);
 }
 
@@ -260,6 +262,63 @@ async function kiZiehen() {
     if (nr !== kiNr || !ki) return;
     ki.denkt = false; ki.info = `Fehler: ${err.message}`; zeichne();
   }
+}
+
+// ── Bewertungsbalken (eigener Thread, rechnet nach jedem Zug 1,5 s) ──────────
+// Online aus, sonst wäre es eine Einsage-Hilfe.
+let bewertungAn = localStorage.getItem('moebius-schach:bewertung') !== 'aus';
+let analyst = null, analyseNr = 0, analyseFuer = null, analyseLaeuft = false, letzteBewertung = null;
+
+function zeigeBalken(b) {
+  const balken = $('#balken');
+  balken.classList.toggle('gedreht', gedreht);
+  if (!b) return;
+  let anteil, text;
+  if (b.ende) { anteil = b.ende === '1-0' ? 100 : b.ende === '0-1' ? 0 : 50; text = b.ende === '½-½' ? '½' : b.ende; }
+  else if (b.matt) { anteil = b.matt > 0 ? 100 : 0; text = `M${Math.abs(b.matt)}`; }
+  else {
+    // Gewinnchance wie bei lichess, damit ±1 deutlich und ±10 nicht ganz voll ist
+    anteil = Math.min(96, Math.max(4, 100 / (1 + Math.exp(-0.00368208 * b.wert))));
+    text = (Math.abs(b.wert) / 100).toFixed(1).replace('.', ',');
+  }
+  $('#balken-weiss').style.height = anteil + '%';
+  const weissVorn = b.ende ? b.ende !== '0-1' : b.matt ? b.matt > 0 : b.wert >= 0;
+  const zahl = $('#balken-zahl');
+  zahl.textContent = text;
+  zahl.className = `balken-zahl ${weissVorn !== gedreht ? 'unten' : 'oben'} ${weissVorn ? 'auf-weiss' : 'auf-schwarz'}`;
+  balken.title = b.ende ? 'Partie vorbei' : `Tiefe ${b.tiefe} · ${bewertungText(b)}`;
+}
+
+function analyseStoppen() {
+  analyseNr++;
+  if (analyseLaeuft) { analyst?.terminate(); analyst = null; analyseLaeuft = false; }
+}
+
+function analysiere() {
+  const balken = $('#balken');
+  const aus = !bewertungAn || !!partie;
+  balken.hidden = aus;
+  if (aus) { analyseStoppen(); analyseFuer = null; return; }
+  if (analyseFuer === stellung) { zeigeBalken(letzteBewertung); return; }
+  analyseFuer = stellung;
+  analyseStoppen();
+  const e = ergebnis(stellung);
+  if (e) {
+    letzteBewertung = { ende: e === 'matt' ? (stellung.amZug === 'w' ? '0-1' : '1-0') : '½-½' };
+    zeigeBalken(letzteBewertung);
+    return;
+  }
+  const nr = analyseNr;
+  try { analyst ||= new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' }); }
+  catch { balken.hidden = true; return; }
+  analyseLaeuft = true;
+  analyst.onmessage = ({ data }) => {
+    if (nr !== analyseNr) return;
+    if (data.zwischen) { letzteBewertung = data.zwischen; zeigeBalken(letzteBewertung); }
+    if ('ergebnis' in data || data.fehler) analyseLaeuft = false;
+  };
+  analyst.onerror = ev => { ev.preventDefault(); analyst = null; analyseLaeuft = false; balken.hidden = true; };
+  analyst.postMessage({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: { zeit: 1500, analyse: true }, fortschritt: true });
 }
 
 // ── Online-Karte ─────────────────────────────────────────────────────────────
@@ -466,6 +525,13 @@ $('#zurueck').onclick = () => {
 };
 $('#drehen').onclick = () => { gedreht = !gedreht; zeichne(); };
 $('#geister').onclick = e => { geister = geister ? 0 : 2; e.currentTarget.setAttribute('aria-pressed', String(!!geister)); zeichne(); };
+$('#bewertung').setAttribute('aria-pressed', String(bewertungAn));
+$('#bewertung').onclick = e => {
+  bewertungAn = !bewertungAn;
+  localStorage.setItem('moebius-schach:bewertung', bewertungAn ? 'an' : 'aus');
+  e.currentTarget.setAttribute('aria-pressed', String(bewertungAn));
+  zeichne();
+};
 $('#ton').onclick = e => { tonAn = !tonAn; e.currentTarget.setAttribute('aria-pressed', String(tonAn)); };
 addEventListener('keydown', e => {
   if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); $('#zurueck').click(); }

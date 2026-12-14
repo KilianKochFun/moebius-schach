@@ -509,10 +509,12 @@ const alsObjekt = m => ({ von: m & 63, nach: (m >> 6) & 63, umwandlung: !!((m >>
 // ── Schnittstelle ────────────────────────────────────────────────────────────
 // stellung: wie in regeln.js; geschichte: frühere Stellungen der Partie (für
 // Wiederholungen); zeit in ms, tiefe = größte Suchtiefe, rauschen in Centibauern
-// (macht schwächere Stufen menschlicher). Liefert { von, nach, umwandlung,
-// wert (Centibauern aus Sicht von Weiß), matt (Züge bis Matt, + gut für Weiß),
-// tiefe, knoten, ms } oder null, wenn es keinen legalen Zug gibt.
-export function besterZug(stellung, geschichte = [], { zeit: ms = 1000, tiefe: maxTiefe = 64, rauschen: r = 0 } = {}) {
+// (macht schwächere Stufen menschlicher), beiTiefe(info) wird nach jeder fertigen
+// Tiefe aufgerufen (Bewertungsbalken), analyse: auch bei nur einem legalen Zug
+// weiterrechnen. Liefert { von, nach, umwandlung, wert (Centibauern aus Sicht
+// von Weiß), matt (Züge bis Matt, + gut für Weiß), tiefe, knoten, ms } oder
+// null, wenn es keinen legalen Zug gibt.
+export function besterZug(stellung, geschichte = [], { zeit: ms = 1000, tiefe: maxTiefe = 64, rauschen: r = 0, beiTiefe = null, analyse = false } = {}) {
   geometrie(stellung.naht);
   spielH1 = []; spielH2 = [];
   for (const g of geschichte) { lade(g, 0); spielH1.push(H1[0]); spielH2.push(H2[0]); }
@@ -525,6 +527,11 @@ export function besterZug(stellung, geschichte = [], { zeit: ms = 1000, tiefe: m
   frist = start + ms; abbruch = false; knoten = 0;
   KILLER.fill(0);
   for (let i = 0; i < HIST.length; i++) HIST[i] >>= 3;
+  const weiss = SEITE[0] ? -1 : 1;
+  const info = (zug, wert, tiefe) => ({
+    ...alsObjekt(zug), wert: weiss * wert, tiefe, knoten, ms: Math.round(jetzt() - start),
+    matt: Math.abs(wert) > MATT_GRENZE ? weiss * Math.sign(wert) * Math.ceil((MATT - Math.abs(wert)) / 2) : 0,
+  });
   let best = legal[0], wert = 0, erreicht = 0;
   for (iteration = 1; iteration <= Math.min(maxTiefe, MAXPLY - 10); iteration++) {
     wurzelZug = 0;
@@ -532,13 +539,12 @@ export function besterZug(stellung, geschichte = [], { zeit: ms = 1000, tiefe: m
     if (wurzelZug) best = wurzelZug;
     if (abbruch) break;
     wert = w; erreicht = iteration;
-    if (legal.length === 1) break;
+    beiTiefe?.(info(best, wert, erreicht));
+    if (legal.length === 1 && !analyse) break;
     if (Math.abs(w) > MATT_GRENZE && MATT - Math.abs(w) < iteration) break;   // Matt sicher gefunden
     if (jetzt() - start > ms * 0.5) break;      // die nächste Tiefe würde nicht mehr fertig
   }
-  const weiss = SEITE[0] ? -wert : wert;
-  const matt = Math.abs(wert) > MATT_GRENZE ? Math.sign(weiss) * Math.ceil((MATT - Math.abs(wert)) / 2) : 0;
-  return { ...alsObjekt(best), wert: weiss, matt, tiefe: erreicht, knoten, ms: Math.round(jetzt() - start) };
+  return info(best, wert, erreicht);
 }
 
 // Nur für die Tests: Zuggenerator und Ziehen direkt prüfen.

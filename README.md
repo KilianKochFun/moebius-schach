@@ -17,6 +17,9 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
 ## Gegen den Computer
 - Karte „Gegen den Computer“: Stärke wählen (Leicht, Mittel, Stark), dann Weiß oder Schwarz.
   „Zug zurück“ nimmt die Antwort des Computers und den eigenen Zug zurück.
+- Bewertungsbalken links vom Brett: Nach jedem Zug rechnet die Engine 1,5 s in einem zweiten
+  Worker, der Balken wird Tiefe für Tiefe genauer (Füllung nach Gewinnchance wie bei lichess,
+  „M3“ = Matt in 3). Knopf „Bewertung“ schaltet ihn ab; in Online-Partien ist er aus.
 - Stockfish passt nicht: Es hat das ebene 8×8-Brett in seinen Angriffstabellen fest eingebaut, und
   seine Bewertung ist ein auf normalem Schach trainiertes Netz. `js/engine.js` ist eine eigene Engine
   mit derselben Suchtechnik (iterative Vertiefung, Alpha-Beta mit Nullfenster, Transpositionstabelle,
