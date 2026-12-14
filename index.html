@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Möbius-Schach</title>
+  <link rel="stylesheet" href="css/stil.css">
+  <script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+</head>
+<body>
+  <header class="kopf">
+    <div>
+      <h1>Möbius-Schach</h1>
+      <p class="formel">𝕄 = [0,8] × [0,8] ⁄ (0, y) ∼ (8, 8 − y)</p>
+    </div>
+    <p class="status" id="status">Weiß am Zug</p>
+  </header>
+
+  <main class="buehne">
+    <section class="brett-karte">
+      <div class="brett-rahmen">
+        <div class="brett" id="brett" aria-label="Schachbrett"></div>
+      </div>
+      <div class="leiste">
+        <button id="neu">Neues Spiel</button>
+        <button id="zurueck">↶ Zug zurück</button>
+        <button id="drehen">⇅ Brett drehen</button>
+        <button id="geister" aria-pressed="true">Geisterspalten</button>
+        <button id="ton" aria-pressed="true">♪ Ton</button>
+      </div>
+    </section>
+
+    <aside class="seite">
+      <section class="karte online-karte">
+        <div class="karte-kopf"><h2>Online spielen</h2><span class="leise" id="online-status"></span></div>
+        <div id="online-inhalt"></div>
+      </section>
+
+      <section class="karte band-karte">
+        <div class="karte-kopf"><h2>Das Band</h2><span class="leise">ziehen zum Drehen</span></div>
+        <div class="band" id="band"></div>
+      </section>
+
+      <section class="karte">
+        <div class="karte-kopf"><h2>Partie</h2><span class="leise" id="zugzahl"></span></div>
+        <ol class="zugliste" id="zugliste"></ol>
+      </section>
+
+      <section class="karte erklaerung">
+        <h2>Wie das Brett verklebt ist</h2>
+        <ul>
+          <li><b>Links und rechts</b> sind mit einer Spiegelung verklebt: Wer links aus a3 läuft, kommt rechts auf <b>h6</b> wieder herein. a1 grenzt an h8.</li>
+          <li><b>Oben und unten</b> sind Rand, nicht verklebt — also ein Möbiusband, kein Torus und keine Kleinsche Flasche.</li>
+          <li>Langschrittler ziehen geradeaus in der universellen Überlagerung ℤ × {1,…,8} mit T(x, y) = (x + 8, 9 − y). Ein Turm auf leerer Reihe läuft einmal ums Band: eigene und gespiegelte Reihe.</li>
+          <li>Das Band ist <b>nicht orientierbar</b>: Wer über die Naht zieht, steht danach auf dem Kopf. Beim Bauern kehrt das die Zugrichtung um — er wird dann am anderen Rand umgewandelt.</li>
+          <li>Das Schachbrettmuster passt über die Naht nicht zusammen: Dort grenzen zwei gleichfarbige Felder aneinander, und ein <b>Läufer wechselt beim Überqueren die Farbe</b> (a1 ist dunkel, h7 hell).</li>
+          <li>Die blassen <b>Geisterspalten</b> zeigen, was hinter der Naht liegt; ⤨ in der Partie heißt: Zug über die Naht.</li>
+          <li>Achtung schon in der Grundstellung: Ta1 sieht über die Naht h8, Sb1 sieht h7.</li>
+        </ul>
+      </section>
+    </aside>
+  </main>
+
+  <dialog id="umwandlung" class="umwandlung"><p>Umwandeln in</p><div id="umwandlung-wahl"></div></dialog>
+
+  <footer class="fuss">
+    Figuren „cburnett“ von Colin M. L. Burnett (GPLv2+), über <a href="https://github.com/lichess-org/lila">lichess-org/lila</a> ·
+    3D mit <a href="https://github.com/mrdoob/three.js">three.js</a> (MIT) · lokal, ohne Server-Logik
+  </footer>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

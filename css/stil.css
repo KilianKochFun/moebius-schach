@@ -1,0 +1,111 @@
+:root {
+  --bg: #15161a;
+  --karte: #1e2026;
+  --karte2: #262931;
+  --rand: #33363f;
+  --text: #ece8e1;
+  --leise: #9a9aa3;
+  --akzent: #e0b35a;
+  --hell: #eed9b6;
+  --dunkel: #b07d54;
+  --geist-hell: #6f6a63;
+  --geist-dunkel: #5a4d43;
+  --auswahl: rgba(120, 190, 255, .55);
+  --letzter: rgba(224, 179, 90, .45);
+  --schach: rgba(230, 70, 60, .85);
+  --feld: clamp(30px, min(6.2vw, 7.4vh), 68px);
+  --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+  --sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; background: radial-gradient(1200px 700px at 30% -10%, #23252d, var(--bg)); color: var(--text); font-family: var(--sans); min-height: 100vh; }
+a { color: var(--akzent); }
+
+.kopf { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; max-width: 1400px; margin: 0 auto; padding: 22px 28px 6px; }
+.kopf h1 { font-family: var(--serif); font-weight: 600; font-size: 2.1rem; margin: 0; letter-spacing: .01em; }
+.formel { margin: 4px 0 0; color: var(--leise); font-family: var(--serif); font-size: 1.05rem; }
+.status { margin: 0; font-size: 1.1rem; padding: 8px 14px; border-radius: 999px; background: var(--karte); border: 1px solid var(--rand); }
+.status.schach { border-color: var(--schach); color: #ffb4ad; }
+.status.ende { border-color: var(--akzent); color: var(--akzent); }
+
+.buehne { display: grid; grid-template-columns: auto minmax(300px, 420px); gap: 26px; max-width: 1400px; margin: 0 auto; padding: 14px 28px 20px; align-items: start; justify-content: center; }
+@media (max-width: 1100px) { .buehne { grid-template-columns: 1fr; } .seite { max-width: 760px; } }
+
+.brett-karte { display: grid; gap: 14px; justify-items: center; }
+.brett-rahmen { padding: 14px 10px 8px; border-radius: 18px; background: linear-gradient(160deg, #2b2e36, #1b1d22); border: 1px solid var(--rand); box-shadow: 0 20px 60px rgba(0, 0, 0, .45); }
+
+/* Brett: Spalten = Geister links + 8 echte + Geister rechts, dazu Beschriftungen */
+.brett { display: grid; grid-template-columns: 18px repeat(var(--spalten), var(--feld)); grid-template-rows: repeat(8, var(--feld)) 22px; user-select: none; }
+.beschriftung { display: grid; place-items: center; font-size: .72rem; color: var(--leise); font-family: var(--serif); }
+.beschriftung.geist { opacity: .55; font-style: italic; }
+.feld { position: relative; display: grid; place-items: center; cursor: pointer; }
+.feld.hell { background: var(--hell); }
+.feld.dunkel { background: var(--dunkel); }
+.feld.geist.hell { background: var(--geist-hell); }
+.feld.geist.dunkel { background: var(--geist-dunkel); }
+.feld.geist::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, rgba(255,255,255,.05) 0 6px, transparent 6px 12px); pointer-events: none; }
+.feld .name { position: absolute; left: 3px; top: 2px; font-size: .58rem; color: rgba(255,255,255,.55); font-family: var(--serif); pointer-events: none; }
+.feld img { width: 88%; height: 88%; pointer-events: none; transition: transform .25s ease; filter: drop-shadow(0 2px 1px rgba(0,0,0,.25)); }
+.feld.geist img { opacity: .72; }
+.feld img.kopf-stehend { transform: scaleY(-1); }
+
+/* Naht: zwischen Geister- und echten Spalten */
+.feld.naht-links { box-shadow: inset 3px 0 0 var(--akzent); }
+.feld.naht-rechts { box-shadow: inset -3px 0 0 var(--akzent); }
+
+.feld.letzter::after { content: ""; position: absolute; inset: 0; background: var(--letzter); pointer-events: none; }
+.feld.gewaehlt::after { content: ""; position: absolute; inset: 0; background: var(--auswahl); pointer-events: none; }
+.feld.ziel::after { content: ""; position: absolute; width: 30%; height: 30%; border-radius: 50%; background: rgba(20, 30, 40, .38); pointer-events: none; }
+.feld.ziel.schlag::after { width: 100%; height: 100%; border-radius: 0; background: radial-gradient(transparent 58%, rgba(20, 30, 40, .42) 60%); }
+.feld.ziel.naht-ziel::after { background: rgba(224, 179, 90, .85); box-shadow: 0 0 0 3px rgba(224,179,90,.25); }
+.feld.ziel.schlag.naht-ziel::after { background: radial-gradient(transparent 58%, rgba(224, 179, 90, .85) 60%); box-shadow: none; }
+.feld.schach-feld { background: radial-gradient(circle, var(--schach) 0%, rgba(230,70,60,.35) 55%, transparent 75%), var(--dunkel); }
+.feld:hover { filter: brightness(1.06); }
+
+.naht-marke { display: grid; place-items: center; color: var(--akzent); font-size: .9rem; }
+
+.leiste { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+button { font: inherit; color: var(--text); background: var(--karte2); border: 1px solid var(--rand); border-radius: 10px; padding: 9px 14px; cursor: pointer; transition: background .15s, border-color .15s; }
+button:hover { background: #30333c; border-color: #454956; }
+button[aria-pressed="false"] { opacity: .55; }
+button:disabled { opacity: .4; cursor: default; }
+
+.seite { display: grid; gap: 16px; }
+.karte { background: var(--karte); border: 1px solid var(--rand); border-radius: 16px; padding: 14px 16px; }
+.karte h2 { font-family: var(--serif); font-weight: 600; font-size: 1.15rem; margin: 0 0 8px; }
+.karte-kopf { display: flex; justify-content: space-between; align-items: baseline; }
+.leise { color: var(--leise); font-size: .85rem; }
+.band { height: 260px; border-radius: 12px; overflow: hidden; background: radial-gradient(circle at 50% 40%, #2a2d36, #16171b); }
+.band canvas { display: block; width: 100%; height: 100%; cursor: grab; }
+
+.zugliste { margin: 0; padding: 0 0 0 2.2em; max-height: 210px; overflow-y: auto; font-family: var(--serif); font-size: 1.02rem; line-height: 1.7; columns: 1; }
+.zugliste li::marker { color: var(--leise); }
+.zugliste .zug { display: inline-block; min-width: 6.5em; }
+.zugliste .zug.naht { color: var(--akzent); }
+.leer-hinweis { color: var(--leise); list-style: none; margin-left: -2.2em; }
+
+.erklaerung ul { margin: 0; padding-left: 1.1em; display: grid; gap: 7px; color: #d6d2ca; font-size: .92rem; line-height: 1.45; }
+.erklaerung b { color: var(--text); }
+
+.umwandlung { border: 1px solid var(--rand); border-radius: 16px; background: var(--karte); color: var(--text); padding: 16px 18px; }
+.umwandlung::backdrop { background: rgba(0,0,0,.5); }
+.umwandlung p { margin: 0 0 10px; font-family: var(--serif); }
+#umwandlung-wahl { display: flex; gap: 8px; }
+#umwandlung-wahl button { width: 64px; height: 64px; padding: 6px; background: var(--hell); }
+#umwandlung-wahl img { width: 100%; height: 100%; }
+
+.fuss { max-width: 1400px; margin: 0 auto; padding: 8px 28px 26px; color: var(--leise); font-size: .8rem; }
+
+/* Online */
+.online-karte { border-color: #4a4130; }
+#online-inhalt { display: grid; gap: 10px; }
+#online-inhalt p { margin: 0; color: #d6d2ca; font-size: .93rem; line-height: 1.45; }
+.knopfreihe { display: flex; gap: 8px; flex-wrap: wrap; }
+button.haupt { background: var(--akzent); border-color: var(--akzent); color: #1b1608; font-weight: 600; }
+button.haupt:hover { background: #ebc272; }
+.link-zeile { display: flex; gap: 8px; }
+.link-zeile input { flex: 1; min-width: 0; font: inherit; font-size: .9rem; color: var(--text); background: var(--karte2); border: 1px solid var(--rand); border-radius: 10px; padding: 8px 10px; }
+.punkt { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: #666; vertical-align: 1px; }
+.punkt.an { background: #5fd38d; box-shadow: 0 0 8px rgba(95, 211, 141, .7); }
+.fehler { color: #ffb4ad; }
