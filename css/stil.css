@@ -122,10 +122,17 @@ button.haupt:hover { background: #ebc272; }
 
 /* Gegen den Computer */
 .ki-karte p { margin: 0 0 10px; }
-.ki-karte .knopfreihe + .knopfreihe { margin-top: 8px; }
-.stufen button { padding: 6px 12px; }
+.regler { display: flex; align-items: center; gap: 10px; font-size: .9rem; color: var(--leise); }
+.regler input { flex: 1; min-width: 120px; accent-color: var(--akzent); }
+.regler input:disabled { opacity: .4; }
+.regler output { min-width: 2ch; text-align: right; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.regler-hinweis { margin: 2px 0 10px !important; font-size: .78rem; }
+.brett-karte > .regler { width: min(420px, 100%); }
 
 /* Bewertungsbalken: Weiß füllt von unten (bei gedrehtem Brett von oben) */
+.balken-spalte { flex: none; display: flex; flex-direction: column; align-items: center; }
+.balken-spalte[hidden] { display: none; }
+.balken-stand { height: 22px; display: grid; place-items: center; font-size: .66rem; color: var(--leise); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .balken { position: relative; flex: none; width: 26px; height: calc(8 * var(--feld)); border-radius: 6px; overflow: hidden; background: #2f2f33; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); }
 .balken[hidden] { display: none; }
 .balken-weiss { position: absolute; left: 0; right: 0; bottom: 0; height: 50%; background: #ece8e1; transition: height .45s ease; }

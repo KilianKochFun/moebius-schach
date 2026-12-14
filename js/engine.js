@@ -410,6 +410,10 @@ function ruhe(p, alpha, beta) {
   return alpha;
 }
 
+// Reduktion später ruhiger Züge, wie bei Stockfish logarithmisch in Tiefe und Zugnummer
+const LMR = Array.from({ length: 64 }, (_, d) => Int8Array.from({ length: 64 }, (_, m) => (d && m ? Math.floor(0.8 + Math.log(d) * Math.log(m) / 2.4) : 0)));
+const RUHIGE = new Int32Array(MAXPLY * 64);   // schon gesuchte ruhige Züge je Tiefe (History-Malus)
+
 function suche(p, tiefe, alpha, beta, nullOk) {
   if (tiefe <= 0) return ruhe(p, alpha, beta);
   zeit();
@@ -437,34 +441,49 @@ function suche(p, tiefe, alpha, beta, nullOk) {
   const schach = imSchach(p);
   if (schach) tiefe++;
   const s = SEITE[p];
-  if (!pv && !schach && p > 0) {
-    const stat = bewerte(p);
-    if (tiefe <= 3 && stat - 120 * tiefe >= beta) return stat;            // umgekehrte Futility
+  const stumpf = !pv && !schach && p > 0;      // hier darf beschnitten werden
+  const stat = stumpf ? bewerte(p) : 0;
+  if (stumpf) {
+    // umgekehrte Futility: steht weit über β, auch wenn der Gegner noch etwas holt
+    if (tiefe <= 6 && stat - 90 * tiefe >= beta && beta > -MATT_GRENZE && beta < MATT_GRENZE) return stat;
     // Nullzug: Selbst wenn ich aussetze, steht es noch ≥ β? Dann ist der Knoten gut genug.
     if (nullOk && tiefe >= 3 && stat >= beta && hatFiguren(p, s)) {
+      const R = 3 + (tiefe >> 2) + Math.min(3, ((stat - beta) / 200) | 0);
       macheNull(p);
-      const w = -suche(p + 1, tiefe - 3 - (tiefe > 6 ? 1 : 0), -beta, -beta + 1, false);
+      const w = -suche(p + 1, tiefe - 1 - R, -beta, -beta + 1, false);
       if (abbruch) return 0;
       if (w >= beta) return w > MATT_GRENZE ? beta : w;
     }
   }
+  // ohne Zug aus der Tabelle ist die Ordnung schlecht: eine Tiefe weniger
+  if (!ttM && tiefe >= 4) tiefe--;
   const n = erzeuge(p, false), a = p * PRO_PLY;
   ordne(p, n, ttM);
-  const alphaAlt = alpha, Bd = BRETT[p], hs = (s >> 3) * 4096;
-  let best = -INF, bestM = 0, legal = 0;
+  const alphaAlt = alpha, Bd = BRETT[p], hs = (s >> 3) * 4096, lmp = 3 + tiefe * tiefe, rb = p * 64;
+  let best = -INF, bestM = 0, legal = 0, ruhige = 0, gesucht = 0;
   for (let j = a; j < a + n; j++) {
     const m = naechster(a, j, a + n), nach = (m >> 6) & 63, fl = m >> 12;
+    const ruhig = !Bd[nach] && !(fl & (EP | UMW));
     mache(p, m);
     if (illegal(p + 1)) continue;
     legal++;
-    const ruhig = !Bd[nach] && !(fl & (EP | UMW));
+    const gibtSchach = ruhig && imSchach(p + 1);
+    if (ruhig) ruhige++;
+    if (stumpf && ruhig && legal > 1 && !gibtSchach && best > -MATT_GRENZE) {
+      if (tiefe <= 6 && ruhige > lmp) continue;                       // späte ruhige Züge weglassen
+      if (tiefe <= 3 && stat + 100 + 120 * tiefe <= alpha) continue;  // bringt α sowieso nicht
+    }
+    if (ruhig && gesucht < 64) RUHIGE[rb + gesucht++] = m;
     let w;
     if (legal === 1) w = -suche(p + 1, tiefe - 1, -beta, -alpha, true);
     else {
-      // späte ruhige Züge erst flacher prüfen
+      // späte ruhige Züge erst flacher und mit Nullfenster prüfen
       let red = 0;
-      if (tiefe >= 3 && legal > 3 && ruhig && !schach && m !== KILLER[p * 2] && m !== KILLER[p * 2 + 1] && !imSchach(p + 1))
-        red = legal > 10 && tiefe > 4 ? 2 : 1;
+      if (tiefe >= 3 && ruhig && !gibtSchach) {
+        red = LMR[Math.min(tiefe, 63)][Math.min(legal, 63)] + (pv ? 0 : 1) - (schach ? 1 : 0)
+          - (m === KILLER[p * 2] || m === KILLER[p * 2 + 1] ? 1 : 0);
+        red = Math.max(0, Math.min(red, tiefe - 2));
+      }
       w = -suche(p + 1, tiefe - 1 - red, -alpha - 1, -alpha, true);
       if (!abbruch && w > alpha && red) w = -suche(p + 1, tiefe - 1, -alpha - 1, -alpha, true);
       if (!abbruch && w > alpha && w < beta) w = -suche(p + 1, tiefe - 1, -beta, -alpha, true);
@@ -478,9 +497,11 @@ function suche(p, tiefe, alpha, beta, nullOk) {
         if (w >= beta) {
           if (ruhig) {
             if (KILLER[p * 2] !== m) { KILLER[p * 2 + 1] = KILLER[p * 2]; KILLER[p * 2] = m; }
-            const h = hs + (m & 4095);
-            HIST[h] += tiefe * tiefe;
-            if (HIST[h] > 1000000) for (let i = 0; i < HIST.length; i++) HIST[i] >>= 1;
+            const bonus = tiefe * tiefe;
+            HIST[hs + (m & 4095)] += bonus;
+            // die ruhigen Züge davor waren schlechter: Malus
+            for (let k = 0; k < gesucht - 1; k++) HIST[hs + (RUHIGE[rb + k] & 4095)] -= bonus;
+            if (HIST[hs + (m & 4095)] > 1000000) for (let i = 0; i < HIST.length; i++) HIST[i] >>= 1;
           }
           break;
         }
@@ -534,9 +555,18 @@ export function besterZug(stellung, geschichte = [], { zeit: ms = 1000, tiefe: m
   });
   let best = legal[0], wert = 0, erreicht = 0;
   for (iteration = 1; iteration <= Math.min(maxTiefe, MAXPLY - 10); iteration++) {
-    wurzelZug = 0;
-    const w = suche(0, iteration, -INF, INF, false);
-    if (wurzelZug) best = wurzelZug;
+    // Aspirationsfenster: erst eng um den letzten Wert suchen, bei Bedarf weiten
+    let lo = -INF, hi = INF, delta = 30, w;
+    if (iteration >= 5 && Math.abs(wert) < MATT_GRENZE) { lo = wert - delta; hi = wert + delta; }
+    for (;;) {
+      wurzelZug = 0;
+      w = suche(0, iteration, lo, hi, false);
+      if (wurzelZug) best = wurzelZug;
+      if (abbruch) break;
+      if (w <= lo) { lo = Math.max(-INF, w - delta); delta *= 2; }
+      else if (w >= hi) { hi = Math.min(INF, w + delta); delta *= 2; }
+      else break;
+    }
     if (abbruch) break;
     wert = w; erreicht = iteration;
     beiTiefe?.(info(best, wert, erreicht));

@@ -21,7 +21,7 @@ let online = null;            // Modul online.js, erst geladen, wenn gebraucht
 const ladeOnline = async () => (online ||= await import('./online.js'));
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FARBE = { w: 'Weiß', b: 'Schwarz' };
-let ki = null;                // Partie gegen den Computer: { farbe (des Computers), stufe, denkt, info }
+let ki = null;                // Partie gegen den Computer: { farbe (des Computers), denkt, info }
 // Ziehen darf man lokal immer, online nur mit den eigenen Figuren, wenn man dran ist,
 // gegen den Computer nur, wenn er nicht dran ist.
 const darfZiehen = () => !ergebnis(stellung) && !partie?.zeile?.ergebnis && !partie?.laedt && (!partie || partie.farbe === stellung.amZug)
@@ -187,37 +187,36 @@ $('#naht-feld').addEventListener('change', e => {
 });
 
 // ── Gegen den Computer (engine.js, im Hintergrund über engine-worker.js) ─────
-const STUFEN = {
-  leicht: { name: 'Leicht', zeit: 300, tiefe: 1, rauschen: 150 },
-  mittel: { name: 'Mittel', zeit: 600, tiefe: 3, rauschen: 40 },
-  stark: { name: 'Stark', zeit: 2500, tiefe: 64, rauschen: 0 },
-};
-let stufe = STUFEN[localStorage.getItem('moebius-schach:stufe')] ? localStorage.getItem('moebius-schach:stufe') : 'mittel';
+// Stärke = Suchtiefe in Halbzügen (1–4 leicht, ab etwa 16 stark, ab 22 langsam).
+const zahlAus = (k, def, lo, hi) => { const v = Number(localStorage.getItem(k)); return v >= lo && v <= hi ? v : def; };
+let kiTiefe = zahlAus('moebius-schach:ki-tiefe', 12, 1, 30);
 let rechner = null, kiNr = 0;
 
 function zeichneKI() {
   const inhalt = $('#ki-inhalt'), st = $('#ki-status');
+  $('#ki-tiefe').disabled = !!partie;
   if (partie) { st.textContent = ''; inhalt.innerHTML = '<p class="leise">Während einer Online-Partie aus.</p>'; return; }
   st.textContent = ki?.denkt ? 'denkt …' : '';
-  const stufen = `<div class="knopfreihe stufen">${Object.entries(STUFEN).map(([k, v]) =>
-    `<button data-stufe="${k}" aria-pressed="${k === (ki?.stufe || stufe)}">${v.name}</button>`).join('')}</div>`;
   inhalt.innerHTML = !ki
-    ? `${stufen}<div class="knopfreihe"><button class="haupt" data-ki="w">Ich spiele Weiß</button><button data-ki="b">Schwarz</button></div>`
+    ? `<div class="knopfreihe"><button class="haupt" data-ki="w">Ich spiele Weiß</button><button data-ki="b">Schwarz</button></div>`
     : `<p>Du spielst <b>${FARBE[gegner(ki.farbe)]}</b>.${ki.info ? ` <span class="leise">${esc(ki.info)}</span>` : ''}</p>
-       ${stufen}<div class="knopfreihe"><button data-a="ki-ende">Beenden</button></div>`;
-  inhalt.querySelectorAll('[data-stufe]').forEach(b => b.onclick = () => {
-    stufe = b.dataset.stufe;
-    localStorage.setItem('moebius-schach:stufe', stufe);
-    if (ki) ki.stufe = stufe;
-    zeichneKI();
-  });
+       <div class="knopfreihe"><button data-a="ki-ende">Beenden</button></div>`;
   inhalt.querySelectorAll('[data-ki]').forEach(b => b.onclick = () => kiStarten(b.dataset.ki));
   inhalt.querySelector('[data-a=ki-ende]')?.addEventListener('click', () => { kiStoppen(); ki = null; zeichne(); });
 }
 
+// Regler: Wert anzeigen, merken; gilt ab dem nächsten Computerzug
+function regler(id, wert, setze) {
+  const r = $('#' + id), aus = $('#' + id + '-wert');
+  r.value = wert; aus.textContent = wert;
+  r.addEventListener('input', () => { aus.textContent = r.value; });
+  r.addEventListener('change', () => setze(Number(r.value)));
+}
+regler('ki-tiefe', kiTiefe, v => { kiTiefe = v; localStorage.setItem('moebius-schach:ki-tiefe', v); });
+
 function kiStarten(farbeMensch) {
   kiStoppen();
-  ki = { farbe: gegner(farbeMensch), stufe, denkt: false, info: '' };
+  ki = { farbe: gegner(farbeMensch), denkt: false, info: '' };
   stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = farbeMensch === 'b';
   zeichne();
   kiZiehen();
@@ -250,7 +249,7 @@ async function kiZiehen() {
   ki.denkt = true;
   zeichne();
   try {
-    const r = await rechne({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: STUFEN[ki.stufe] });
+    const r = await rechne({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: { tiefe: kiTiefe, zeit: 120000 } });
     await new Promise(ok => setTimeout(ok, Math.max(0, 350 - (performance.now() - start))));   // nicht schneller als ein Blinzeln
     if (nr !== kiNr || !ki || stellung !== vorher) return;
     ki.denkt = false;
@@ -264,9 +263,14 @@ async function kiZiehen() {
   }
 }
 
-// ── Bewertungsbalken (eigener Thread, rechnet nach jedem Zug 1,5 s) ──────────
+// ── Bewertungsbalken (eigener Thread, rechnet nach jedem Zug bis zur Balken-Tiefe)
 // Online aus, sonst wäre es eine Einsage-Hilfe.
 let bewertungAn = localStorage.getItem('moebius-schach:bewertung') !== 'aus';
+let balkenTiefe = zahlAus('moebius-schach:balken-tiefe', 20, 8, 30);
+regler('balken-tiefe', balkenTiefe, v => {
+  balkenTiefe = v; localStorage.setItem('moebius-schach:balken-tiefe', v);
+  analyseFuer = null; analysiere();                       // mit der neuen Tiefe neu rechnen
+});
 let analyst = null, analyseNr = 0, analyseFuer = null, analyseLaeuft = false, letzteBewertung = null;
 
 function zeigeBalken(b) {
@@ -287,6 +291,7 @@ function zeigeBalken(b) {
   zahl.textContent = text;
   zahl.className = `balken-zahl ${weissVorn !== gedreht ? 'unten' : 'oben'} ${weissVorn ? 'auf-weiss' : 'auf-schwarz'}`;
   balken.title = b.ende ? 'Partie vorbei' : `Tiefe ${b.tiefe} · ${bewertungText(b)}`;
+  $('#balken-stand').textContent = b.ende ? '' : b.tiefe < balkenTiefe && analyseLaeuft ? `${b.tiefe}/${balkenTiefe}` : `${b.tiefe}`;
 }
 
 function analyseStoppen() {
@@ -295,9 +300,10 @@ function analyseStoppen() {
 }
 
 function analysiere() {
-  const balken = $('#balken');
+  const balken = $('#balken-spalte');
   const aus = !bewertungAn || !!partie;
   balken.hidden = aus;
+  $('#balken-tiefe').disabled = aus;
   if (aus) { analyseStoppen(); analyseFuer = null; return; }
   if (analyseFuer === stellung) { zeigeBalken(letzteBewertung); return; }
   analyseFuer = stellung;
@@ -314,11 +320,12 @@ function analysiere() {
   analyseLaeuft = true;
   analyst.onmessage = ({ data }) => {
     if (nr !== analyseNr) return;
-    if (data.zwischen) { letzteBewertung = data.zwischen; zeigeBalken(letzteBewertung); }
     if ('ergebnis' in data || data.fehler) analyseLaeuft = false;
+    if (data.zwischen) letzteBewertung = data.zwischen;
+    zeigeBalken(letzteBewertung);
   };
   analyst.onerror = ev => { ev.preventDefault(); analyst = null; analyseLaeuft = false; balken.hidden = true; };
-  analyst.postMessage({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: { zeit: 1500, analyse: true }, fortschritt: true });
+  analyst.postMessage({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: { tiefe: balkenTiefe, zeit: 600000, analyse: true }, fortschritt: true });
 }
 
 // ── Online-Karte ─────────────────────────────────────────────────────────────

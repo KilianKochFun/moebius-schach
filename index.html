@@ -19,7 +19,10 @@
   <main class="buehne">
     <section class="brett-karte">
       <div class="brett-rahmen">
-        <div class="balken" id="balken" aria-label="Bewertung"><div class="balken-weiss" id="balken-weiss"></div><span class="balken-zahl" id="balken-zahl"></span></div>
+        <div class="balken-spalte" id="balken-spalte">
+          <div class="balken" id="balken" aria-label="Bewertung"><div class="balken-weiss" id="balken-weiss"></div><span class="balken-zahl" id="balken-zahl"></span></div>
+          <div class="balken-stand" id="balken-stand" title="erreichte Tiefe / Balken-Tiefe"></div>
+        </div>
         <div class="brett" id="brett" aria-label="Schachbrett"></div>
       </div>
       <div class="leiste">
@@ -30,11 +33,14 @@
         <button id="bewertung" aria-pressed="true">Bewertung</button>
         <button id="ton" aria-pressed="true">♪ Ton</button>
       </div>
+      <label class="regler">Balken-Tiefe <input type="range" id="balken-tiefe" min="8" max="30"> <output id="balken-tiefe-wert"></output></label>
     </section>
 
     <aside class="seite">
       <section class="karte ki-karte">
         <div class="karte-kopf"><h2>Gegen den Computer</h2><span class="leise" id="ki-status"></span></div>
+        <label class="regler">Tiefe <input type="range" id="ki-tiefe" min="1" max="30"> <output id="ki-tiefe-wert"></output></label>
+        <p class="leise regler-hinweis">1–4 leicht · ab 16 stark · ab 22 dauert ein Zug oft Sekunden</p>
         <div id="ki-inhalt"></div>
       </section>
 

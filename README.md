@@ -15,15 +15,17 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
 - **Tests der Regeln und der Engine:** `npm test`
 
 ## Gegen den Computer
-- Karte „Gegen den Computer“: Stärke wählen (Leicht, Mittel, Stark), dann Weiß oder Schwarz.
-  „Zug zurück“ nimmt die Antwort des Computers und den eigenen Zug zurück.
-- Bewertungsbalken links vom Brett: Nach jedem Zug rechnet die Engine 1,5 s in einem zweiten
-  Worker, der Balken wird Tiefe für Tiefe genauer (Füllung nach Gewinnchance wie bei lichess,
-  „M3“ = Matt in 3). Knopf „Bewertung“ schaltet ihn ab; in Online-Partien ist er aus.
+- Karte „Gegen den Computer“: Tiefe einstellen (1–30 Halbzüge; 1–4 leicht, ab 16 stark, ab 22
+  dauert ein Zug oft Sekunden), dann Weiß oder Schwarz. „Zug zurück“ nimmt die Antwort des
+  Computers und den eigenen Zug zurück.
+- Bewertungsbalken links vom Brett: Nach jedem Zug rechnet die Engine in einem zweiten Worker bis
+  zur „Balken-Tiefe“ (8–30, Regler unter dem Brett); darunter steht die erreichte Tiefe. Füllung nach
+  Gewinnchance wie bei lichess, „M3“ = Matt in 3. Knopf „Bewertung“ schaltet ihn ab; online aus.
 - Stockfish passt nicht: Es hat das ebene 8×8-Brett in seinen Angriffstabellen fest eingebaut, und
   seine Bewertung ist ein auf normalem Schach trainiertes Netz. `js/engine.js` ist eine eigene Engine
   mit derselben Suchtechnik (iterative Vertiefung, Alpha-Beta mit Nullfenster, Transpositionstabelle,
-  Ruhesuche, Nullzug, späte Zugreduktion, Killer/History), aber auf der Geometrie des Bandes:
+  Ruhesuche, Nullzug, logarithmische späte Zugreduktion, Late-Move- und Futility-Pruning,
+  Aspirationsfenster, Killer/History mit Malus), aber auf der Geometrie des Bandes:
   Strahlen, Sprünge und Bauernschläge werden pro Naht σ aus `reduziere()` vorberechnet. Läuft in
   einem Web Worker (`js/engine-worker.js`), etwa 800 000 Stellungen pro Sekunde.
 - `test/engine.test.mjs` vergleicht die Engine auf Zufallspartien (Möbius, Zylinder, gewürfelt)
