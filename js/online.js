@@ -56,6 +56,17 @@ export async function aufgeben(p) {
   pruefe(await sb.rpc('schach_aufgeben', { p_id: p.id, p_token: p.token }));
 }
 
+// Zug zurücknehmen: bitten (der Gegner sieht die Anfrage live) und antworten.
+export async function zurueckBitten(p) {
+  const sb = await client();
+  pruefe(await sb.rpc('schach_zurueck_bitten', { p_id: p.id, p_token: p.token }));
+}
+
+export async function zurueckAntworten(p, ja) {
+  const sb = await client();
+  pruefe(await sb.rpc('schach_zurueck_antworten', { p_id: p.id, p_token: p.token, p_ja: ja }));
+}
+
 // Live: beiAenderung(zeile) bei jedem Zug, beiAnwesenheit(gegnerDa) wenn der
 // Gegner kommt oder geht. Gibt eine Funktion zum Abmelden zurück.
 export async function beobachte(p, beiAenderung, beiAnwesenheit) {

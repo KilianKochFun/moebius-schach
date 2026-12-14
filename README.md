@@ -44,11 +44,28 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
 - `test/engine.test.mjs` vergleicht die Engine auf Zufallspartien (Möbius, Zylinder, gewürfelt)
   Zug für Zug mit `js/regeln.js`: gleiche legale Züge, gleiches Schach, gleiche Stellung danach.
 
+## Rückblick und Analysebrett
+- ← / → (oder ◀ ▶ unter der Zugliste, oder ein Klick auf einen Zug) zeigt frühere Stellungen,
+  ↑/Pos1 die Grundstellung, ↓/Ende die aktuelle. Die Partie läuft dabei weiter.
+- Im Rückblick: Derselbe Zug wie in der Partie spult vor; ein anderer Zug öffnet das
+  **Analysebrett** ab dieser Stellung (auch per Knopf). Dort zieht man für beide Seiten, die Engine
+  ist an, „▶ Engine zieht“ geht auch; ein anderer Zug in einer früheren Stellung ersetzt die
+  Fortsetzung. „← Zurück zur Partie“ holt die echte Partie zurück (online inklusive dessen, was
+  währenddessen kam).
+- Im Analysebrett und nach Partieende wertet die Engine im Hintergrund jede Stellung bis Tiefe 14
+  aus, damit jeder Zug seine Marke (★, ?!, …) bekommt.
+- Online gibt es Engine und Analysebrett erst nach dem Ende („Partie analysieren“) — vorher wäre
+  es eine Einsage-Hilfe. Zurückblättern geht immer.
+
 ## Online spielen
 - „Ich spiele Weiß/Schwarz/Zufällig“ legt eine Partie an; der Link `…/?p=<code>` geht an den Gegner.
   Wer ihn zuerst öffnet, bekommt die andere Farbe, alle weiteren schauen zu.
 - Züge kommen live per Supabase Realtime; Anwesenheit des Gegners per Presence.
   Die Partie liegt in der Datenbank, also geht auch Fernschach und Neu laden.
+- Zug zurücknehmen nur mit Erlaubnis: „Zug zurücknehmen“ (oder „↶ Zug zurück“) fragt den Gegner,
+  der bekommt „Erlauben / Ablehnen“. Zurück geht der eigene letzte Zug, und falls der Gegner schon
+  geantwortet hat, auch dessen Antwort. Ein normaler Zug löscht eine offene Anfrage
+  (`supabase/migrations/20261214190000_zuruecknahme.sql`).
 - Kein Login: Jeder Spieler hat einen geheimen Schlüssel im localStorage, in der Datenbank steht
   nur dessen SHA-256. Schreiben nur über die Funktionen in `supabase/migrations/` (Platz und Zugnummer
   werden geprüft); die Regeln prüfen die Browser.

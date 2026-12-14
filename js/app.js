@@ -24,12 +24,33 @@ const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;',
 const FARBE = { w: 'Weiß', b: 'Schwarz' };
 let ki = null;                // Computerpartie: { farbe: Farbe des Computers oder 'beide' (Bot gegen Bot), pause }
 let denkt = false;            // die Engine rechnet gerade einen Zug (Computer, Bot oder „Engine zieht“)
+// Rückblick: Index der gezeigten Stellung in der Zugfolge (0 = Grundstellung) oder null = aktuelle Stellung.
+// Die Stellung vor Halbzug k ist verlauf[k].vorher, die nach dem letzten ist stellung.
+let ansicht = null;
+// Analysebrett: freie Züge für beide Seiten, Engine an. Gemerkt wird die Partie
+// { stellung, verlauf }; neu = Online-Stand, der währenddessen ankam.
+let analysebrett = null;
+let partieHinweis = '';
+const angezeigt = () => (ansicht == null ? stellung : verlauf[ansicht].vorher);
+const aktuellerIndex = () => ansicht ?? verlauf.length;
+// Die eigentliche Partie (auch wenn gerade das Analysebrett offen ist)
+const spielStellung = () => (analysebrett ? analysebrett.stellung : stellung);
+const partieVorbei = () => !!partie?.zeile?.ergebnis || !!ergebnis(spielStellung());
+// Analysebrett und Engine online erst nach dem Ende — sonst wäre es eine Einsage-Hilfe
+const analyseErlaubt = () => !partie || partieVorbei();
 // Ziehen darf man lokal immer, online nur mit den eigenen Figuren, wenn man dran ist,
 // gegen den Computer nur, wenn er nicht dran ist.
 const darfZiehen = () => !ergebnis(stellung) && !partie?.zeile?.ergebnis && !partie?.laedt && (!partie || partie.farbe === stellung.amZug)
   && !kiDran() && !denkt;
 // Ist der Computer mit dem Zug dran (und nicht angehalten)?
-const kiDran = () => !!ki && !ki.pause && (ki.farbe === 'beide' || stellung.amZug === ki.farbe);
+const kiDran = () => !analysebrett && !!ki && !ki.pause && (ki.farbe === 'beide' || stellung.amZug === ki.farbe);
+// Darf man auf dem gezeigten Brett ziehen? Im Rückblick immer (gleicher Zug = vorspulen,
+// anderer Zug = Analysebrett), im Analysebrett beide Seiten.
+const amBrettZiehen = () => {
+  if (ergebnis(angezeigt()) || denkt) return false;
+  if (analysebrett || ansicht != null) return true;
+  return darfZiehen();
+};
 
 // ── Ton (im Browser erzeugt, keine Dateien) ──────────────────────────────────
 let audio = null;
@@ -54,17 +75,18 @@ const coverY = r => (gedreht ? r : 7 - r);
 function zeichne() {
   const spalten = 8 + 2 * geister;
   brettEl.style.setProperty('--spalten', spalten);
-  const letzter = verlauf.at(-1)?.zug;
-  const ziele = auswahl != null ? legaleZuege(stellung, auswahl) : [];
-  const ende = ergebnis(stellung);
-  const schachK = imSchach(stellung) ? koenig(stellung, stellung.amZug) : -1;
+  const s = angezeigt();
+  const letzter = verlauf[aktuellerIndex() - 1]?.zug;
+  const ziele = auswahl != null ? legaleZuege(s, auswahl) : [];
+  const ende = ergebnis(s);
+  const schachK = imSchach(s) ? koenig(s, s.amZug) : -1;
   const teile = [];
   for (let r = 0; r < 8; r++) {
     const Y = coverY(r);
     teile.push(`<div class="beschriftung">${Y + 1}</div>`);
     for (let c = 0; c < spalten; c++) {
       const X = coverX(c);
-      const { i, gespiegelt } = reduziere(X, Y, stellung.naht);
+      const { i, gespiegelt } = reduziere(X, Y, s.naht);
       const geist = X < 0 || X > 7;
       const [x, y] = xy(i);
       // Farbe des echten Feldes — über die Naht passt das Schachbrettmuster nicht:
@@ -78,7 +100,7 @@ function zeichne() {
       const z = ziele.find(m => m.nach === i);
       if (z) { kl.push('ziel'); if (z.schlag != null) kl.push('schlag'); if (z.ueberNaht) kl.push('naht-ziel'); }
       if (i === schachK) kl.push('schach-feld');
-      const f = stellung.brett[i];
+      const f = s.brett[i];
       // Orientierung: eigene der Figur, im Geisterbild zusätzlich gespiegelt
       const kopf = f && f.o * (gespiegelt ? -1 : 1) < 0;
       teile.push(`<div class="${kl.join(' ')}" data-i="${i}" title="${feldName(i)}${geist ? ' (hinter der Naht)' : ''}">
@@ -94,35 +116,102 @@ function zeichne() {
     teile.push(`<div class="beschriftung${geist ? ' geist' : ''}">${geist ? linie + '̃' : linie}</div>`);
   }
   brettEl.innerHTML = teile.join('');
+  $('.brett-rahmen').classList.toggle('rueckblick', ansicht != null);
+  $('.brett-rahmen').classList.toggle('analyse', !!analysebrett);
 
   // Status
   const st = $('#status');
-  const wer = stellung.amZug === 'w' ? 'Weiß' : 'Schwarz';
+  const wer = s.amZug === 'w' ? 'Weiß' : 'Schwarz';
   st.className = 'status' + (ende ? ' ende' : schachK >= 0 ? ' schach' : '');
-  const aufgabe = partie?.zeile?.grund === 'Aufgabe' ? partie.zeile.ergebnis : null;
-  const amZug = partie?.farbe ? (stellung.amZug === partie.farbe ? `Du bist am Zug (${wer})` : `${wer} am Zug — dein Gegner`)
+  const aufgabe = !analysebrett && ansicht == null && partie?.zeile?.grund === 'Aufgabe' ? partie.zeile.ergebnis : null;
+  const amZug = analysebrett ? `Analysebrett · ${wer} am Zug`
+    : ansicht != null ? `Rückblick ${ansicht}/${verlauf.length} · ${wer} am Zug`
+    : partie?.farbe ? (stellung.amZug === partie.farbe ? `Du bist am Zug (${wer})` : `${wer} am Zug — dein Gegner`)
     : denkt ? `${wer} am Zug — ${ki ? 'Computer' : 'Engine'} denkt …`
     : ki?.farbe === 'beide' ? `${wer} am Zug${ki.pause ? ' — angehalten' : ''}`
     : ki ? `Du bist am Zug (${wer})`
     : `${wer} am Zug`;
   if (aufgabe) st.className = 'status ende';
   st.textContent = aufgabe ? `${aufgabe === '1-0' ? 'Schwarz' : 'Weiß'} hat aufgegeben — ${aufgabe === '1-0' ? 'Weiß' : 'Schwarz'} gewinnt`
-    : ende === 'matt' ? `Schachmatt — ${stellung.amZug === 'w' ? 'Schwarz' : 'Weiß'} gewinnt`
+    : ende === 'matt' ? `Schachmatt — ${s.amZug === 'w' ? 'Schwarz' : 'Weiß'} gewinnt`
     : ende === 'patt' ? 'Patt — remis'
     : ende === '50' ? 'Remis nach 50 Zügen'
     : ende === 'material' ? 'Remis — zu wenig Material'
     : `${amZug}${schachK >= 0 ? ' · Schach!' : ''}`;
 
   $('#zugzahl').textContent = verlauf.length ? `${verlauf.length} Halbzüge` : '';
-  $('#zurueck').disabled = !verlauf.length || !!partie;
-  $('#neu').disabled = !!partie;
-  $('#bewertung').disabled = !!partie;
+  // online heißt „Zug zurück“: den Gegner um Erlaubnis bitten
+  $('#zurueck').disabled = partie && !analysebrett ? !zurueckBittenMoeglich() : !verlauf.length;
+  $('#zurueck').title = partie && !analysebrett ? 'Gegner fragen, ob du deinen letzten Zug zurücknehmen darfst' : 'Letzten Zug zurücknehmen';
+  $('#neu').disabled = !!partie || !!analysebrett;
+  $('#bewertung').disabled = !!partie && !analyseErlaubt();
+  zeichnePartieKarte();
   zeichneKI();
   zeichneOnline();
   zeichneNaht();
   analysiere();
-  if (gleich(stellung.naht, MOEBIUS)) band?.zeige(stellung, letzter);
+  if (gleich(s.naht, MOEBIUS)) band?.zeige(s, letzter);
 }
+
+// ── Rückblick und Analysebrett ───────────────────────────────────────────────
+function blaettern(ziel) {
+  const n = verlauf.length, k = Math.max(0, Math.min(n, ziel));
+  const vor = k === aktuellerIndex() + 1;
+  ansicht = k === n ? null : k;
+  auswahl = null; partieHinweis = '';
+  if (vor) { const z = verlauf[k - 1].zug; ton(z.schlag != null ? 'schlag' : 'zug'); }
+  zeichne();
+}
+
+function analyseOeffnen() {
+  if (analysebrett || !analyseErlaubt()) return;
+  kiStoppen();
+  analysebrett = { stellung, verlauf, neu: null };
+  verlauf = [...verlauf];                  // die Partie bleibt unangetastet
+  auswahl = null; partieHinweis = '';
+  if (!bewertungAn) { bewertungAn = true; $('#bewertung').setAttribute('aria-pressed', 'true'); }
+  zeichne();
+}
+
+function analyseSchliessen() {
+  if (!analysebrett) return;
+  kiStoppen();
+  ({ stellung, verlauf } = analysebrett);
+  const neu = analysebrett.neu;
+  analysebrett = null; ansicht = null; auswahl = null; partieHinweis = '';
+  if (neu) uebernimm(neu); else zeichne();
+  kiZiehen();
+}
+
+function zeichnePartieKarte() {
+  const n = verlauf.length, k = aktuellerIndex();
+  $('#partie-titel').textContent = analysebrett ? 'Analysebrett' : 'Partie';
+  const navi = $('#partie-navi');
+  navi.querySelector('[data-nav=anfang]').disabled = navi.querySelector('[data-nav=zurueck]').disabled = k === 0;
+  navi.querySelector('[data-nav=vor]').disabled = navi.querySelector('[data-nav=ende]').disabled = k === n;
+  const knopf = $('#analyse-knopf');
+  knopf.textContent = analysebrett ? '← Zurück zur Partie' : 'Analysebrett';
+  knopf.classList.toggle('haupt', !!analysebrett || partieVorbei());
+  knopf.disabled = !analysebrett && !analyseErlaubt();
+  knopf.title = knopf.disabled ? 'Online erst nach dem Ende der Partie' : '';
+  const hinweis = partieHinweis
+    || (analysebrett ? 'Freie Züge für beide Seiten. Ein anderer Zug in einer früheren Stellung ersetzt die Fortsetzung.'
+      : ansicht != null ? (analyseErlaubt() ? 'Rückblick (← →). Ein anderer Zug hier öffnet das Analysebrett.' : 'Rückblick (← →). Die Partie läuft weiter.')
+      : '');
+  $('#partie-hinweis').textContent = hinweis;
+  const fortschritt = auswertungStand();
+  $('#auswertung').textContent = fortschritt;
+}
+
+$('#partie-navi').addEventListener('click', e => {
+  const art = e.target.closest('[data-nav]')?.dataset.nav;
+  if (art) blaettern({ anfang: 0, zurueck: aktuellerIndex() - 1, vor: aktuellerIndex() + 1, ende: verlauf.length }[art]);
+});
+$('#analyse-knopf').onclick = () => (analysebrett ? analyseSchliessen() : analyseOeffnen());
+$('#zugliste').addEventListener('click', e => {
+  const z = e.target.closest('[data-k]');
+  if (z) blaettern(Number(z.dataset.k) + 1);
+});
 
 // ── Naht σ: Diagramm, Eingabe, Würfeln ───────────────────────────────────────
 const gleich = (p, q) => p.every((v, k) => v === q[k]);
@@ -153,19 +242,19 @@ function zeichneNaht() {
     ${linien}${punkte}</svg>`;
   const feld = $('#naht-feld');
   if (document.activeElement !== feld) feld.value = p.map(v => v + 1).join(' ');
-  const gesperrt = !!partie;
+  const gesperrt = !!partie || !!analysebrett;
   feld.disabled = gesperrt;
   $('#naht-knoepfe').querySelectorAll('button').forEach(b => { b.disabled = gesperrt; });
-  $('#naht-hinweis').textContent = gesperrt ? 'Online gilt die Naht der Partie.' : verlauf.length ? 'Eine neue Naht startet eine neue Partie.' : '';
+  $('#naht-hinweis').textContent = analysebrett ? 'Im Analysebrett gilt die Naht der Partie.' : gesperrt ? 'Online gilt die Naht der Partie.' : verlauf.length ? 'Eine neue Naht startet eine neue Partie.' : '';
   $('#band-karte').hidden = !gleich(p, MOEBIUS);
 }
 function setzeNaht(neu) {
-  if (partie || !istPermutation(neu)) return;
+  if (partie || analysebrett || !istPermutation(neu)) return;
   if (verlauf.length && !confirm('Neue Naht — die laufende Partie wird neu gestartet. Weiter?')) { zeichne(); return; }
   naht = [...neu];
   $('#naht-feld').classList.remove('falsch');
   kiStoppen();
-  stellung = startStellung(naht); verlauf = []; auswahl = null;
+  stellung = startStellung(naht); verlauf = []; auswahl = null; ansicht = null;
   zeichne();
   kiZiehen();
 }
@@ -189,12 +278,14 @@ let kiInfo = '';               // Tiefe und Bewertung des letzten Engine-Zugs
 
 function zeichneKI() {
   const inhalt = $('#ki-inhalt'), st = $('#ki-status');
-  $('#ki-tiefe').disabled = !!partie;
-  if (partie) { st.textContent = ''; inhalt.innerHTML = '<p class="leise">Während einer Online-Partie aus.</p>'; return; }
+  $('#ki-tiefe').disabled = !!partie && !analysebrett;
+  if (partie && !analysebrett) { st.textContent = ''; inhalt.innerHTML = '<p class="leise">Während einer Online-Partie aus.</p>'; return; }
   st.textContent = denkt ? 'denkt …' : '';
   const info = kiInfo ? ` <span class="leise">${esc(kiInfo)}</span>` : '';
-  const einZug = text => `<button data-a="ein-zug"${denkt || kiDran() || ergebnis(stellung) ? ' disabled' : ''}>${text}</button>`;
-  inhalt.innerHTML = !ki
+  const einZug = text => `<button data-a="ein-zug"${denkt || kiDran() || ergebnis(angezeigt()) ? ' disabled' : ''}>${text}</button>`;
+  inhalt.innerHTML = analysebrett
+    ? `<p class="leise">Analysebrett offen${ki ? ', die Partie gegen den Computer wartet' : ''}.</p><div class="knopfreihe">${einZug('▶ Engine zieht')}</div>${info ? `<p>${info}</p>` : ''}`
+    : !ki
     ? `<div class="knopfreihe"><button class="haupt" data-ki="w">Ich spiele Weiß</button><button data-ki="b">Schwarz</button><button data-ki="beide">Bot gegen Bot</button></div>
        <div class="knopfreihe">${einZug('▶ Engine zieht')}</div>${info ? `<p>${info}</p>` : ''}`
     : ki.farbe === 'beide'
@@ -223,6 +314,7 @@ regler('ki-tiefe', kiTiefe, v => { kiTiefe = v; localStorage.setItem('moebius-sc
 
 function kiStarten(wahl) {
   kiStoppen();
+  analysebrett = null; ansicht = null;
   ki = { farbe: wahl === 'beide' ? 'beide' : gegner(wahl), pause: false };
   kiInfo = '';
   stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = wahl === 'b';
@@ -269,7 +361,13 @@ function kiZiehen() {
 
 // Engine rechnet den besten Zug mit der eingestellten Tiefe und spielt ihn
 async function engineZieht(einmal) {
-  if (partie || denkt || ergebnis(stellung)) return;
+  if ((partie && !analysebrett) || denkt) return;
+  if (einmal && ansicht != null) {
+    // im Analysebrett ab der gezeigten Stellung weiter, in der Partie zur aktuellen
+    if (analysebrett) { stellung = verlauf[ansicht].vorher; verlauf = verlauf.slice(0, ansicht); }
+    ansicht = null;
+  }
+  if (ergebnis(stellung)) { zeichne(); return; }
   const nr = ++kiNr, start = performance.now(), vorher = stellung;
   denkt = true;
   zeichne();
@@ -331,25 +429,49 @@ function analyseStoppen() {
   if (analyseLaeuft) { analyst?.terminate(); analyst = null; analyseLaeuft = false; }
 }
 
+const engineSichtbar = () => bewertungAn && analyseErlaubt();
+
 function analysiere() {
-  const aus = !bewertungAn || !!partie;
+  const aus = !engineSichtbar();
   $('#balken-spalte').hidden = aus;
   $('#balken-tiefe').disabled = aus;
   $('#bester').disabled = aus;
+  const s = angezeigt();
   if (aus) { analyseStoppen(); analyseFuer = null; }
-  else if (analyseFuer !== stellung) { analyseFuer = stellung; analyseStoppen(); starteAnalyse(stellung); }
+  else if (analyseFuer !== s) {
+    analyseFuer = s; analyseStoppen();
+    if (!starteAnalyse(s, balkenTiefe, verlauf.slice(0, aktuellerIndex()).map(v => v.vorher))) auswerten();
+  }
   zeichneAnalyse();
+}
+
+// Auswertung der ganzen Partie (Marken an jedem Zug): im Analysebrett und nach dem
+// Ende rechnet der Worker, wenn er sonst nichts zu tun hat, jede noch fehlende
+// Stellung bis Tiefe 14.
+const AUSWERT_TIEFE = () => Math.min(14, balkenTiefe);
+const auswerten = () => {
+  if (!engineSichtbar() || analyseLaeuft || !(analysebrett || partieVorbei())) return;
+  const folge = [...verlauf.map(v => v.vorher), stellung];
+  const k = folge.findIndex(p => !endBewertung(p) && !(analysen.get(p)?.tiefe >= AUSWERT_TIEFE()));
+  if (k >= 0) starteAnalyse(folge[k], AUSWERT_TIEFE(), folge.slice(0, k));
+  zeichnePartieKarte();
+};
+function auswertungStand() {
+  if (!engineSichtbar() || !(analysebrett || partieVorbei()) || !verlauf.length) return '';
+  const folge = [...verlauf.map(v => v.vorher), stellung];
+  const fertig = folge.filter(p => endBewertung(p) || analysen.get(p)?.tiefe >= AUSWERT_TIEFE()).length;
+  return fertig < folge.length ? `Auswertung der Partie: ${fertig}/${folge.length} Stellungen …` : '';
 }
 
 // Rechnet die Stellung bis zur Balken-Tiefe; jede fertige Tiefe landet in analysen.
 // Was schon tiefer bekannt ist (z. B. nach „Zug zurück“), wird nicht überschrieben.
-function starteAnalyse(ziel) {
-  if (endBewertung(ziel)) return;
+function starteAnalyse(ziel, tiefe, geschichte) {
+  if (endBewertung(ziel)) return false;
   const da = analysen.get(ziel);
-  if (da?.fertig && (da.tiefe >= balkenTiefe || da.matt)) return;
+  if (da?.fertig && (da.tiefe >= tiefe || da.matt)) return false;
   const nr = analyseNr;
   try { analyst ||= new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' }); }
-  catch { return; }
+  catch { return false; }
   analyseLaeuft = true;
   analyst.onmessage = ({ data }) => {
     if (nr !== analyseNr) return;
@@ -362,9 +484,11 @@ function starteAnalyse(ziel) {
       else if (jetzt) analysen.set(ziel, { ...jetzt, fertig: true });
     }
     zeichneAnalyse();
+    if (!analyseLaeuft) auswerten();
   };
   analyst.onerror = ev => { ev.preventDefault(); analyst = null; analyseLaeuft = false; };
-  analyst.postMessage({ stellung: ziel, geschichte: verlauf.map(v => v.vorher), stufe: { tiefe: balkenTiefe, zeit: 600000, analyse: true }, fortschritt: true });
+  analyst.postMessage({ stellung: ziel, geschichte, stufe: { tiefe, zeit: 600000, analyse: true }, fortschritt: true });
+  return true;
 }
 
 // Einordnung des k-ten Halbzugs (★, 👍, ?! …), sobald beide Stellungen tief genug bewertet sind
@@ -389,8 +513,8 @@ function einordnung(k) {
 const marke = e => `<span class="marke-klein m-${e.art}" title="${ARTEN[e.art].name}${e.besserText ? ' · besser: ' + e.besserText : ''}">${ARTEN[e.art].zeichen}</span>`;
 
 function zeichneAnalyse() {
-  const an = bewertungAn && !partie;
-  const b = an ? bewertungVon(stellung) : null;
+  const an = engineSichtbar();
+  const b = an ? bewertungVon(angezeigt()) : null;
   if (an) zeigeBalken(b);
   zeichneZugliste(an);
   zeichneUeberlagerung(an, b);
@@ -403,9 +527,10 @@ function zeichneZugliste(an) {
   let html;
   if (!verlauf.length) html = '<li class="leer-hinweis">Noch kein Zug. Tipp: Ta1 sieht über die Naht h8.</li>';
   else {
+    const aktiv = aktuellerIndex() - 1;
     const zug = k => {
       const v = verlauf[k], e = an ? einordnung(k) : null;
-      return `<span class="zug${v.zug.ueberNaht ? ' naht' : ''}">${v.text}${e ? marke(e) : ''}</span>`;
+      return `<span class="zug${v.zug.ueberNaht ? ' naht' : ''}${k === aktiv ? ' aktiv' : ''}" data-k="${k}">${v.text}${e ? marke(e) : ''}</span>`;
     };
     const z = [];
     for (let k = 0; k < verlauf.length; k += 2) z.push(`<li>${zug(k)}${verlauf[k + 1] ? zug(k + 1) : ''}</li>`);
@@ -414,7 +539,11 @@ function zeichneZugliste(an) {
   if (html === listeAlt) return;
   const unten = liste.scrollTop + liste.clientHeight >= liste.scrollHeight - 30;
   liste.innerHTML = listeAlt = html;
-  if (unten) liste.scrollTop = liste.scrollHeight;
+  const a = ansicht != null && liste.querySelector('.aktiv');
+  if (a) {
+    // gezeigten Zug sichtbar halten
+    if (a.offsetTop < liste.scrollTop || a.offsetTop > liste.scrollTop + liste.clientHeight - 30) liste.scrollTop = a.offsetTop - liste.clientHeight / 2;
+  } else if (unten) liste.scrollTop = liste.scrollHeight;
 }
 
 // Pfeil für den besten Zug, Marke am letzten Zug, Krone für den Sieger — als SVG über dem Brett.
@@ -430,8 +559,9 @@ function zeichneUeberlagerung(an, b) {
   const teile = [];
   const plakette = (p, art, zeichen, titel) => teile.push(`<g class="marke m-${art}" transform="translate(${p.x + .36 * w} ${p.y - .36 * h})"><title>${esc(titel)}</title><circle r="${.2 * w}"/><text dy=".36em" font-size="${(zeichen.length > 1 && !/\p{Extended_Pictographic}/u.test(zeichen) ? .2 : .24) * w}">${zeichen}</text></g>`);
 
+  const s = angezeigt(), k = aktuellerIndex() - 1;
   if (an && besterAn && b && !b.ende && b.von != null) {
-    const m = legaleZuege(stellung).find(z => z.von === b.von && z.nach === b.nach);
+    const m = legaleZuege(s).find(z => z.von === b.von && z.nach === b.nach);
     if (m) {
       const [x, y] = xy(m.von);
       const a = ort(x, y), e = ort(x + m.dx, y + m.dy);
@@ -449,13 +579,13 @@ function zeichneUeberlagerung(an, b) {
       teile.push(`<line class="pfeil" x1="${a.x}" y1="${a.y}" x2="${a.x + k * (ex - a.x)}" y2="${a.y + k * (ey - a.y)}" stroke-width="${dicke}" marker-end="url(#pfeilspitze)"/>`);
     }
   }
-  if (an && verlauf.length) {
-    const e = einordnung(verlauf.length - 1);
-    if (e) plakette(feldOrt(verlauf.at(-1).zug.nach), e.art, ARTEN[e.art].zeichen, ARTEN[e.art].name + (e.besserText ? ' · besser: ' + e.besserText : ''));
+  if (an && k >= 0) {
+    const e = einordnung(k);
+    if (e) plakette(feldOrt(verlauf[k].zug.nach), e.art, ARTEN[e.art].zeichen, ARTEN[e.art].name + (e.besserText ? ' · besser: ' + e.besserText : ''));
   }
-  const ende = ergebnis(stellung);
-  if (ende === 'matt') plakette(feldOrt(koenig(stellung, gegner(stellung.amZug))), 'krone', '👑', 'Gewonnen');
-  else if (ende) for (const c of ['w', 'b']) plakette(feldOrt(koenig(stellung, c)), 'remis', '½', 'Remis');
+  const ende = ergebnis(s);
+  if (ende === 'matt') plakette(feldOrt(koenig(s, gegner(s.amZug))), 'krone', '👑', 'Gewonnen');
+  else if (ende) for (const c of ['w', 'b']) plakette(feldOrt(koenig(s, c)), 'remis', '½', 'Remis');
   if (!teile.length) return;
   const W = brettEl.scrollWidth, H = brettEl.scrollHeight;
   brettEl.insertAdjacentHTML('beforeend', `<svg class="ueberlagerung" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
@@ -468,13 +598,14 @@ function zeichneZugInfo(an, b) {
   const el = $('#zug-info');
   if (!an) { el.innerHTML = ''; return; }
   const teile = [];
-  const v = verlauf.at(-1), e = v && einordnung(verlauf.length - 1);
+  const s = angezeigt(), k = aktuellerIndex() - 1;
+  const v = verlauf[k], e = v && einordnung(k);
   if (e) teile.push(`${marke(e)} <b>${v.text}</b> ${ARTEN[e.art].name}${e.besserText ? ` · besser war <b>${e.besserText}</b>` : ''}`);
   if (besterAn && b && !b.ende && b.von != null) {
     const schl = `${b.von}-${b.nach}`;
-    if (infoAlt.stellung !== stellung || infoAlt.schl !== schl) {
-      const m = legaleZuege(stellung).find(z => z.von === b.von && z.nach === b.nach);
-      infoAlt = { stellung, schl, text: m ? notation(stellung, m) : '' };
+    if (infoAlt.stellung !== s || infoAlt.schl !== schl) {
+      const m = legaleZuege(s).find(z => z.von === b.von && z.nach === b.nach);
+      infoAlt = { stellung: s, schl, text: m ? notation(s, m) : '' };
     }
     if (infoAlt.text) teile.push(`Am besten jetzt: <b class="bester-text">${infoAlt.text}</b>`);
   }
@@ -495,7 +626,14 @@ function zeichneOnline() {
   const z = partie.zeile;
   const link = `${location.origin}${location.pathname}?p=${partie.id}`;
   const wartet = z && !(z.weiss_da && z.schwarz_da);
-  const vorbei = z?.ergebnis || ergebnis(stellung);
+  const vorbei = partieVorbei();
+  // Zurücknahme: offene Anfrage des Gegners, eigene Anfrage, abgelehnt
+  const zr = !vorbei && partie.farbe ? z?.zuruecknahme : null;
+  const anfrage = !zr ? ''
+    : !zr.abgelehnt && zr.von !== partie.farbe ? `<div class="anfrage"><p><b>Dein Gegner möchte einen Zug zurücknehmen.</b></p>
+        <div class="knopfreihe"><button class="haupt" data-a="zr-ja">Erlauben</button><button data-a="zr-nein">Ablehnen</button></div></div>`
+    : !zr.abgelehnt ? '<p class="leise">Zurücknahme angefragt, warte auf deinen Gegner …</p>'
+    : zr.von === partie.farbe ? '<p class="leise">Dein Gegner hat die Zurücknahme abgelehnt.</p>' : '';
   st.innerHTML = partie.laedt ? 'verbinde …'
     : partie.farbe ? `<span class="punkt${partie.gegnerDa ? ' an' : ''}"></span>Gegner ${partie.gegnerDa ? 'online' : wartet ? 'noch nicht da' : 'gerade nicht da'}`
     : `Zuschauer`;
@@ -504,7 +642,10 @@ function zeichneOnline() {
     ${partie.laedt ? '<p>Verbinde mit der Partie …</p>' : `
     <p>${partie.farbe ? `Du spielst <b>${FARBE[partie.farbe]}</b>.${wartet ? ' Schick deinem Gegner diesen Link:' : ''}` : 'Beide Plätze sind besetzt — du schaust zu.'}</p>
     ${wartet && partie.farbe ? `<div class="link-zeile"><input readonly value="${esc(link)}" aria-label="Link zur Partie"><button class="haupt" data-a="kopieren">Kopieren</button></div>` : ''}`}
+    ${anfrage}
     <div class="knopfreihe">
+      ${vorbei && z && !analysebrett ? '<button class="haupt" data-a="analyse">Partie analysieren</button>' : ''}
+      ${zurueckBittenMoeglich() ? '<button data-a="zr-bitten">Zug zurücknehmen</button>' : ''}
       ${partie.farbe && z && !vorbei ? '<button data-a="aufgeben">Aufgeben</button>' : ''}
       ${!wartet && z ? '<button data-a="kopieren">Link kopieren</button>' : ''}
       <button data-a="lokal">Lokal spielen</button>
@@ -518,6 +659,24 @@ function zeichneOnline() {
     try { await online.aufgeben(partie); await neuLaden(); } catch (err) { partie.fehler = err.message; zeichne(); }
   });
   inhalt.querySelector('[data-a=lokal]').onclick = lokalSpielen;
+  inhalt.querySelector('[data-a=analyse]')?.addEventListener('click', analyseOeffnen);
+  inhalt.querySelector('[data-a=zr-bitten]')?.addEventListener('click', zurueckBitten);
+  inhalt.querySelectorAll('[data-a=zr-ja], [data-a=zr-nein]').forEach(b => b.onclick = async () => {
+    try { await online.zurueckAntworten(partie, b.dataset.a === 'zr-ja'); partie.fehler = null; await neuLaden(); }
+    catch (err) { partie.fehler = err.message; zeichne(); }
+  });
+}
+
+// Online darf man bitten, wenn man schon gezogen hat und keine Anfrage offen ist
+function zurueckBittenMoeglich() {
+  const z = partie?.zeile;
+  if (!z || !partie.farbe || analysebrett || partieVorbei()) return false;
+  if (z.zuruecknahme && !z.zuruecknahme.abgelehnt) return false;
+  return z.zuege.length >= (partie.farbe === 'w' ? 1 : 2);
+}
+async function zurueckBitten() {
+  try { await online.zurueckBitten(partie); partie.fehler = null; await neuLaden(); }
+  catch (err) { partie.fehler = err.message; zeichne(); }
 }
 
 // ── Online: Partie anlegen, beitreten, Züge übernehmen ───────────────────────
@@ -537,12 +696,18 @@ function spieleNach(zuege, n = MOEBIUS) {
 
 function uebernimm(zeile) {
   if (!partie) return;
-  const vorher = verlauf.length;
+  const alt = partie.zeile;
   partie.zeile = zeile;
+  // Anfrage des Gegners zur Zurücknahme: kurz klingeln
+  const zr = zeile.zuruecknahme;
+  if (zr && !zr.abgelehnt && zr.von !== partie.farbe && partie.farbe && JSON.stringify(zr) !== JSON.stringify(alt?.zuruecknahme)) ton('schach');
+  if (analysebrett) { analysebrett.neu = zeile; zeichneOnline(); return; }
+  const vorher = verlauf.length;
   if (zeile.zuege.length !== vorher || !gleich(stellung.naht, zeile.naht || MOEBIUS)) {
     spieleNach(zeile.zuege, zeile.naht || MOEBIUS);
     const l = verlauf.at(-1)?.zug;
     if (verlauf.length > vorher && l) ton(ergebnis(stellung) ? 'ende' : imSchach(stellung) ? 'schach' : l.schlag != null ? 'schlag' : 'zug');
+    if (ansicht != null && ansicht >= verlauf.length) ansicht = null;   // nach einer Zurücknahme
   }
   zeichne();
 }
@@ -555,7 +720,7 @@ async function neuLaden() {
 }
 
 async function onlineStarten(id) {
-  kiStoppen(); ki = null; kiInfo = '';
+  kiStoppen(); ki = null; kiInfo = ''; analysebrett = null; ansicht = null;
   partie?.abmelden?.();
   partie = { id, farbe: null, gegnerDa: false, laedt: true };
   zeichne();
@@ -589,7 +754,7 @@ async function onlineErstellen(wahl) {
 
 function lokalSpielen() {
   partie?.abmelden?.();
-  partie = null;
+  partie = null; analysebrett = null; ansicht = null;
   history.replaceState(null, '', location.pathname);
   stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = false;
   zeichne();
@@ -607,8 +772,22 @@ function umwandlungWaehlen(farbe) {
   });
 }
 
-async function ziehen(zug) {
-  const um = zug.umwandlung ? await umwandlungWaehlen(stellung.brett[zug.von].c) : 'q';
+// Zug auf dem gezeigten Brett. Im Rückblick: derselbe Zug wie in der Partie spult
+// vor, ein anderer öffnet das Analysebrett und spielt ihn dort ab dieser Stellung.
+async function zugAmBrett(zug) {
+  const s = angezeigt();
+  const um = zug.umwandlung ? await umwandlungWaehlen(s.brett[zug.von].c) : 'q';
+  if (ansicht != null) {
+    const danach = verlauf[ansicht + 1]?.vorher ?? stellung;
+    if (schluessel(ziehe(s, zug, um)) === schluessel(danach)) { blaettern(ansicht + 1); return; }
+    if (!analysebrett) {
+      if (!analyseErlaubt()) { partieHinweis = 'Das Analysebrett gibt es online erst nach dem Ende der Partie.'; auswahl = null; zeichne(); return; }
+      analyseOeffnen();
+    }
+    stellung = verlauf[ansicht].vorher;     // ab hier neue Fortsetzung im Analysebrett
+    verlauf = verlauf.slice(0, ansicht);
+    ansicht = null;
+  }
   await fuehreAus(zug, um);
 }
 
@@ -622,7 +801,7 @@ async function fuehreAus(zug, um) {
   ton(e ? 'ende' : imSchach(stellung) ? 'schach' : zug.schlag != null ? 'schlag' : 'zug');
   zeichne();
   kiZiehen();
-  if (partie) {
+  if (partie && !analysebrett) {
     // Ende gleich mitschicken: Matt gewinnt, wer gezogen hat
     const erg = e === 'matt' ? (stellung.amZug === 'w' ? '0-1' : '1-0') : e ? '½-½' : null;
     const grund = { matt: 'Matt', patt: 'Patt', 50: '50 Züge', material: 'zu wenig Material' }[e] || null;
@@ -632,13 +811,14 @@ async function fuehreAus(zug, um) {
 }
 
 function waehle(i) {
-  if (!darfZiehen()) return;
+  if (!amBrettZiehen()) return;
+  const s = angezeigt();
   if (auswahl != null) {
-    const zug = legaleZuege(stellung, auswahl).find(m => m.nach === i);
-    if (zug) return ziehen(zug);
+    const zug = legaleZuege(s, auswahl).find(m => m.nach === i);
+    if (zug) return zugAmBrett(zug);
   }
-  const f = stellung.brett[i];
-  auswahl = f && f.c === stellung.amZug && i !== auswahl ? i : null;
+  const f = s.brett[i];
+  auswahl = f && f.c === s.amZug && i !== auswahl ? i : null;
   zeichne();
 }
 
@@ -648,8 +828,9 @@ brettEl.addEventListener('pointerdown', e => {
   const feld = e.target.closest('.feld');
   if (!feld) return;
   const i = Number(feld.dataset.i);
-  const f = stellung.brett[i];
-  if (f && f.c === stellung.amZug && darfZiehen()) {
+  const s = angezeigt();
+  const f = s.brett[i];
+  if (f && f.c === s.amZug && amBrettZiehen()) {
     auswahl = i; zeichne();
     const img = document.createElement('img');
     img.src = bild(f);
@@ -673,16 +854,18 @@ addEventListener('pointerup', e => {
 });
 
 // ── Knöpfe ───────────────────────────────────────────────────────────────────
-$('#neu').onclick = () => { kiStoppen(); if (ki) ki.pause = false; kiInfo = ''; stellung = startStellung(naht); verlauf = []; auswahl = null; zeichne(); kiZiehen(); };
+$('#neu').onclick = () => { kiStoppen(); if (ki) ki.pause = false; kiInfo = ''; stellung = startStellung(naht); verlauf = []; auswahl = null; ansicht = null; zeichne(); kiZiehen(); };
 $('#zurueck').onclick = () => {
+  if (partie && !analysebrett) { if (zurueckBittenMoeglich()) zurueckBitten(); return; }   // online: Gegner fragen
   kiStoppen();
+  ansicht = null; partieHinweis = '';
   let v = verlauf.pop();
   if (!v) return;
   stellung = v.vorher;
   // gegen den Computer bis zum eigenen Zug zurück (seine Antwort und den eigenen Zug);
   // Bot gegen Bot hält an, damit man sich die Stellung ansehen kann
-  if (ki?.farbe === 'beide') ki.pause = true;
-  else if (ki && stellung.amZug === ki.farbe && verlauf.length) { v = verlauf.pop(); stellung = v.vorher; }
+  if (!analysebrett && ki?.farbe === 'beide') ki.pause = true;
+  else if (!analysebrett && ki && stellung.amZug === ki.farbe && verlauf.length) { v = verlauf.pop(); stellung = v.vorher; }
   auswahl = null; zeichne();
   kiZiehen();
 };
@@ -704,6 +887,10 @@ $('#bewertung').onclick = e => {
 };
 $('#ton').onclick = e => { tonAn = !tonAn; e.currentTarget.setAttribute('aria-pressed', String(tonAn)); };
 addEventListener('keydown', e => {
+  if (e.target.closest?.('input, textarea, select') || e.altKey || document.querySelector('dialog[open]')) return;   // Eingaben und Regler behalten ihre Tasten
+  const k = aktuellerIndex();
+  const nav = { ArrowLeft: k - 1, ArrowRight: k + 1, ArrowUp: 0, Home: 0, ArrowDown: verlauf.length, End: verlauf.length }[e.key];
+  if (nav != null && !e.ctrlKey && !e.metaKey) { e.preventDefault(); blaettern(nav); return; }
   if (e.key === 'Backspace' || (e.key === 'z' && (e.ctrlKey || e.metaKey))) { e.preventDefault(); $('#zurueck').click(); }
   if (e.key === 'Escape') { auswahl = null; zeichne(); }
 });

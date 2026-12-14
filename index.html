@@ -72,9 +72,18 @@
         <div class="band" id="band"></div>
       </section>
 
-      <section class="karte">
-        <div class="karte-kopf"><h2>Partie</h2><span class="leise" id="zugzahl"></span></div>
+      <section class="karte partie-karte">
+        <div class="karte-kopf"><h2 id="partie-titel">Partie</h2><span class="leise" id="zugzahl"></span></div>
         <ol class="zugliste" id="zugliste"></ol>
+        <div class="navi" id="partie-navi">
+          <button data-nav="anfang" title="Grundstellung (↑ oder Pos1)">⏮</button>
+          <button data-nav="zurueck" title="Einen Zug zurück ansehen (←)">◀</button>
+          <button data-nav="vor" title="Einen Zug vor (→)">▶</button>
+          <button data-nav="ende" title="Aktuelle Stellung (↓ oder Ende)">⏭</button>
+          <button id="analyse-knopf">Analysebrett</button>
+        </div>
+        <p class="leise partie-hinweis" id="partie-hinweis"></p>
+        <p class="leise partie-hinweis" id="auswertung"></p>
       </section>
 
       <section class="karte erklaerung">
