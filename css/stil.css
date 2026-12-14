@@ -143,3 +143,27 @@ button.haupt:hover { background: #ebc272; }
 .balken-zahl.oben { top: 4px; }
 .balken-zahl.auf-weiss { color: #26262a; }
 .balken-zahl.auf-schwarz { color: #ece8e1; }
+
+/* Bester Zug (Pfeil) und Einordnung der Züge wie auf chess.com */
+.brett { position: relative; }
+.ueberlagerung { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; z-index: 5; }
+.pfeil { stroke: rgba(129, 182, 76, .85); stroke-linecap: round; }
+.pfeil-kopf { fill: rgba(129, 182, 76, .85); }
+.pfeil-ziel { fill: none; stroke: rgba(129, 182, 76, .85); }
+.marke circle { stroke: rgba(0, 0, 0, .35); stroke-width: 1.5; filter: drop-shadow(0 1px 2px rgba(0,0,0,.4)); }
+.marke text { fill: #fff; font-weight: 800; text-anchor: middle; font-family: var(--sans); }
+.marke-klein { display: inline-grid; place-items: center; min-width: 1.45em; height: 1.45em; padding: 0 .25em; margin-left: .35em; border-radius: 999px; font: 800 .7rem/1 var(--sans); color: #fff; vertical-align: .12em; cursor: help; }
+.m-brillant circle { fill: #1baca6; }   .marke-klein.m-brillant { background: #1baca6; }
+.m-grossartig circle { fill: #5c8bb0; } .marke-klein.m-grossartig { background: #5c8bb0; }
+.m-bester circle { fill: #81b64c; }     .marke-klein.m-bester { background: #81b64c; }
+.m-exzellent circle { fill: #81b64c; }  .marke-klein.m-exzellent { background: #81b64c; }
+.m-gut circle { fill: #95af8a; }        .marke-klein.m-gut { background: #95af8a; }
+.m-ungenau circle { fill: #f0b93b; }    .marke-klein.m-ungenau { background: #f0b93b; }
+.m-fehler circle { fill: #e58f2a; }     .marke-klein.m-fehler { background: #e58f2a; }
+.m-patzer circle { fill: #ca3431; }     .marke-klein.m-patzer { background: #ca3431; }
+.m-krone circle { fill: #e0b35a; }
+.m-remis circle { fill: #8a8a92; }
+.zug-info { margin: -4px 0 0; min-height: 1.5em; color: #d6d2ca; font-size: .93rem; text-align: center; }
+.zug-info b { color: var(--text); font-family: var(--serif); font-size: 1.02rem; }
+.zug-info .bester-text { color: #9fd36a; }
+.zug-info .trenner { color: var(--leise); margin: 0 .6em; }

@@ -79,15 +79,16 @@ const SCHRAEG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SPRINGER = [[1, 2], [2, 1], [2, -1], [1, -2], [-1, -2], [-2, -1], [-2, 1], [-1, 2]];
 const RICHTUNGEN = { b: SCHRAEG, r: GERADE, q: [...GERADE, ...SCHRAEG] };
 
-// Ein Zug: { von, nach, gespiegelt, schlag (Feld der geschlagenen Figur),
+// Ein Zug: { von, nach, gespiegelt, ueberNaht, dx, dy (Verschiebung in der
+//            Überlagerung, für Pfeile), schlag (Feld der geschlagenen Figur),
 //            umwandlung, rochade: 'k'|'q', doppel, ep }
 function pseudoZuege(s, von, nurAngriffe = false) {
   const f = s.brett[von];
   if (!f) return [];
   const [x, y] = xy(von);
   const z = [];
-  const ziel = (r, extra = {}) => z.push({ von, nach: r.i, gespiegelt: r.gespiegelt, ueberNaht: r.ueberNaht, ...extra });
-  const red = (X, Y) => reduziere(X, Y, s.naht);
+  const ziel = (r, extra = {}) => z.push({ von, nach: r.i, gespiegelt: r.gespiegelt, ueberNaht: r.ueberNaht, dx: r.X - x, dy: r.Y - y, ...extra });
+  const red = (X, Y) => { const r = reduziere(X, Y, s.naht); if (r) { r.X = X; r.Y = Y; } return r; };
   const feind = i => s.brett[i] && s.brett[i].c !== f.c;
 
   if (f.t === 'p') {
@@ -154,8 +155,8 @@ function rochaden(s, von) {
   const turm = x => { const t = s.brett[idx(x, y)]; return t && t.t === 'r' && t.c === k.c && !t.bewegt; };
   const frei = xs => xs.every(x => !s.brett[idx(x, y)]);
   const sicher = xs => xs.every(x => !angegriffen(s, idx(x, y), gegner(k.c)));
-  if (turm(7) && frei([5, 6]) && sicher([5, 6])) z.push({ von, nach: idx(6, y), gespiegelt: false, rochade: 'k' });
-  if (turm(0) && frei([1, 2, 3]) && sicher([2, 3])) z.push({ von, nach: idx(2, y), gespiegelt: false, rochade: 'q' });
+  if (turm(7) && frei([5, 6]) && sicher([5, 6])) z.push({ von, nach: idx(6, y), gespiegelt: false, dx: 2, dy: 0, rochade: 'k' });
+  if (turm(0) && frei([1, 2, 3]) && sicher([2, 3])) z.push({ von, nach: idx(2, y), gespiegelt: false, dx: -2, dy: 0, rochade: 'q' });
   return z;
 }
 

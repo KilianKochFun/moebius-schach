@@ -3,6 +3,7 @@
 // in band3d.js, die Verbindung zu Supabase in online.js.
 
 import { startStellung, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation, MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation, gegner } from './regeln.js';
+import { ARTEN, klassifiziere, chanceWeiss, endBewertung } from './bewertung.js';
 
 const $ = s => document.querySelector(s);
 const brettEl = $('#brett');
@@ -107,19 +108,6 @@ function zeichne() {
     : ende === 'material' ? 'Remis — zu wenig Material'
     : `${amZug}${schachK >= 0 ? ' · Schach!' : ''}`;
 
-  // Partie
-  const liste = $('#zugliste');
-  if (!verlauf.length) liste.innerHTML = '<li class="leer-hinweis">Noch kein Zug. Tipp: Ta1 sieht über die Naht h8.</li>';
-  else {
-    const z = [];
-    for (let k = 0; k < verlauf.length; k += 2) {
-      const a = verlauf[k], b = verlauf[k + 1];
-      const zug = v => `<span class="zug${v.zug.ueberNaht ? ' naht' : ''}">${v.text}</span>`;
-      z.push(`<li>${zug(a)}${b ? zug(b) : ''}</li>`);
-    }
-    liste.innerHTML = z.join('');
-    liste.scrollTop = liste.scrollHeight;
-  }
   $('#zugzahl').textContent = verlauf.length ? `${verlauf.length} Halbzüge` : '';
   $('#zurueck').disabled = !verlauf.length || !!partie;
   $('#neu').disabled = !!partie;
@@ -271,18 +259,23 @@ regler('balken-tiefe', balkenTiefe, v => {
   balkenTiefe = v; localStorage.setItem('moebius-schach:balken-tiefe', v);
   analyseFuer = null; analysiere();                       // mit der neuen Tiefe neu rechnen
 });
-let analyst = null, analyseNr = 0, analyseFuer = null, analyseLaeuft = false, letzteBewertung = null;
+let analyst = null, analyseNr = 0, analyseFuer = null, analyseLaeuft = false;
+let besterAn = localStorage.getItem('moebius-schach:bester') !== 'aus';
+const analysen = new WeakMap();      // Stellung → Engine-Bewertung { wert, matt, tiefe, von, nach, zweit?, fertig? }
+const einordnungen = new WeakMap();  // Eintrag im Verlauf → zwischengespeicherte Einordnung
+const MIN_TIEFE = 10;                // flachere Bewertungen springen noch zu sehr
+const bewertungVon = s => endBewertung(s) || analysen.get(s) || null;
 
 function zeigeBalken(b) {
   const balken = $('#balken');
   balken.classList.toggle('gedreht', gedreht);
-  if (!b) return;
+  if (!b) { $('#balken-stand').textContent = '…'; return; }
   let anteil, text;
   if (b.ende) { anteil = b.ende === '1-0' ? 100 : b.ende === '0-1' ? 0 : 50; text = b.ende === '½-½' ? '½' : b.ende; }
   else if (b.matt) { anteil = b.matt > 0 ? 100 : 0; text = `M${Math.abs(b.matt)}`; }
   else {
     // Gewinnchance wie bei lichess, damit ±1 deutlich und ±10 nicht ganz voll ist
-    anteil = Math.min(96, Math.max(4, 100 / (1 + Math.exp(-0.00368208 * b.wert))));
+    anteil = Math.min(96, Math.max(4, 100 * chanceWeiss(b)));
     text = (Math.abs(b.wert) / 100).toFixed(1).replace('.', ',');
   }
   $('#balken-weiss').style.height = anteil + '%';
@@ -300,33 +293,155 @@ function analyseStoppen() {
 }
 
 function analysiere() {
-  const balken = $('#balken-spalte');
   const aus = !bewertungAn || !!partie;
-  balken.hidden = aus;
+  $('#balken-spalte').hidden = aus;
   $('#balken-tiefe').disabled = aus;
-  if (aus) { analyseStoppen(); analyseFuer = null; return; }
-  if (analyseFuer === stellung) { zeigeBalken(letzteBewertung); return; }
-  analyseFuer = stellung;
-  analyseStoppen();
-  const e = ergebnis(stellung);
-  if (e) {
-    letzteBewertung = { ende: e === 'matt' ? (stellung.amZug === 'w' ? '0-1' : '1-0') : '½-½' };
-    zeigeBalken(letzteBewertung);
-    return;
-  }
+  $('#bester').disabled = aus;
+  if (aus) { analyseStoppen(); analyseFuer = null; }
+  else if (analyseFuer !== stellung) { analyseFuer = stellung; analyseStoppen(); starteAnalyse(stellung); }
+  zeichneAnalyse();
+}
+
+// Rechnet die Stellung bis zur Balken-Tiefe; jede fertige Tiefe landet in analysen.
+// Was schon tiefer bekannt ist (z. B. nach „Zug zurück“), wird nicht überschrieben.
+function starteAnalyse(ziel) {
+  if (endBewertung(ziel)) return;
+  const da = analysen.get(ziel);
+  if (da?.fertig && (da.tiefe >= balkenTiefe || da.matt)) return;
   const nr = analyseNr;
   try { analyst ||= new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' }); }
-  catch { balken.hidden = true; return; }
+  catch { return; }
   analyseLaeuft = true;
   analyst.onmessage = ({ data }) => {
     if (nr !== analyseNr) return;
-    if ('ergebnis' in data || data.fehler) analyseLaeuft = false;
-    if (data.zwischen) letzteBewertung = data.zwischen;
-    zeigeBalken(letzteBewertung);
+    const alt = analysen.get(ziel);
+    if (data.zwischen && (!alt || data.zwischen.tiefe >= alt.tiefe)) analysen.set(ziel, data.zwischen);
+    if ('ergebnis' in data || data.fehler) {
+      analyseLaeuft = false;
+      const e = data.ergebnis, jetzt = analysen.get(ziel);
+      if (e && (!jetzt || e.tiefe >= jetzt.tiefe)) analysen.set(ziel, { ...e, fertig: true });
+      else if (jetzt) analysen.set(ziel, { ...jetzt, fertig: true });
+    }
+    zeichneAnalyse();
   };
-  analyst.onerror = ev => { ev.preventDefault(); analyst = null; analyseLaeuft = false; balken.hidden = true; };
-  analyst.postMessage({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: { tiefe: balkenTiefe, zeit: 600000, analyse: true }, fortschritt: true });
+  analyst.onerror = ev => { ev.preventDefault(); analyst = null; analyseLaeuft = false; };
+  analyst.postMessage({ stellung: ziel, geschichte: verlauf.map(v => v.vorher), stufe: { tiefe: balkenTiefe, zeit: 600000, analyse: true }, fortschritt: true });
 }
+
+// Einordnung des k-ten Halbzugs (★, 👍, ?! …), sobald beide Stellungen tief genug bewertet sind
+function einordnung(k) {
+  const v = verlauf[k];
+  const nachher = verlauf[k + 1]?.vorher ?? stellung;
+  const iv = analysen.get(v.vorher), ina = analysen.get(nachher);
+  const tief = b => b && (b.tiefe >= Math.min(MIN_TIEFE, balkenTiefe) || b.fertig);
+  if (!tief(iv) || (!endBewertung(nachher) && !tief(ina))) return null;
+  const schl = [iv.tiefe, iv.wert, iv.matt, iv.zweit, iv.von, iv.nach, ina?.tiefe, ina?.wert, ina?.matt].join('|');
+  const c = einordnungen.get(v);
+  if (c && c.schl === schl && c.nachher === nachher) return c.erg;
+  const erg = klassifiziere(v.vorher, v.zug, nachher, iv, ina);
+  if (erg?.besser) {
+    const m = legaleZuege(v.vorher).find(x => x.von === erg.besser.von && x.nach === erg.besser.nach);
+    erg.besserText = m ? notation(v.vorher, m) : '';
+  }
+  einordnungen.set(v, { schl, nachher, erg });
+  return erg;
+}
+
+const marke = e => `<span class="marke-klein m-${e.art}" title="${ARTEN[e.art].name}${e.besserText ? ' · besser: ' + e.besserText : ''}">${ARTEN[e.art].zeichen}</span>`;
+
+function zeichneAnalyse() {
+  const an = bewertungAn && !partie;
+  const b = an ? bewertungVon(stellung) : null;
+  if (an) zeigeBalken(b);
+  zeichneZugliste(an);
+  zeichneUeberlagerung(an, b);
+  zeichneZugInfo(an, b);
+}
+
+let listeAlt = '';
+function zeichneZugliste(an) {
+  const liste = $('#zugliste');
+  let html;
+  if (!verlauf.length) html = '<li class="leer-hinweis">Noch kein Zug. Tipp: Ta1 sieht über die Naht h8.</li>';
+  else {
+    const zug = k => {
+      const v = verlauf[k], e = an ? einordnung(k) : null;
+      return `<span class="zug${v.zug.ueberNaht ? ' naht' : ''}">${v.text}${e ? marke(e) : ''}</span>`;
+    };
+    const z = [];
+    for (let k = 0; k < verlauf.length; k += 2) z.push(`<li>${zug(k)}${verlauf[k + 1] ? zug(k + 1) : ''}</li>`);
+    html = z.join('');
+  }
+  if (html === listeAlt) return;
+  const unten = liste.scrollTop + liste.clientHeight >= liste.scrollHeight - 30;
+  liste.innerHTML = listeAlt = html;
+  if (unten) liste.scrollTop = liste.scrollHeight;
+}
+
+// Pfeil für den besten Zug, Marke am letzten Zug, Krone für den Sieger — als SVG über dem Brett.
+function zeichneUeberlagerung(an, b) {
+  brettEl.querySelector('.ueberlagerung')?.remove();
+  const z0 = brettEl.children[1]?.getBoundingClientRect();
+  if (!z0?.width) return;
+  const basis = brettEl.getBoundingClientRect(), spalten = 8 + 2 * geister;
+  const w = z0.width, h = z0.height, x0 = z0.left - basis.left, y0 = z0.top - basis.top;
+  // Punkt (X, Y) der Überlagerung → Anzeige-Spalte und Mittelpunkt
+  const ort = (X, Y) => { const c = gedreht ? 7 + geister - X : X + geister, r = gedreht ? Y : 7 - Y; return { c, x: x0 + (c + .5) * w, y: y0 + (r + .5) * h }; };
+  const feldOrt = i => { const [x, y] = xy(i); return ort(x, y); };
+  const teile = [];
+  const plakette = (p, art, zeichen, titel) => teile.push(`<g class="marke m-${art}" transform="translate(${p.x + .36 * w} ${p.y - .36 * h})"><title>${esc(titel)}</title><circle r="${.2 * w}"/><text dy=".36em" font-size="${(zeichen.length > 1 && !/\p{Extended_Pictographic}/u.test(zeichen) ? .2 : .24) * w}">${zeichen}</text></g>`);
+
+  if (an && besterAn && b && !b.ende && b.von != null) {
+    const m = legaleZuege(stellung).find(z => z.von === b.von && z.nach === b.nach);
+    if (m) {
+      const [x, y] = xy(m.von);
+      const a = ort(x, y), e = ort(x + m.dx, y + m.dy);
+      let ex = e.x, ey = e.y;
+      const draussen = e.c < 0 || e.c >= spalten;     // Ziel liegt hinter den sichtbaren Geisterspalten
+      if (draussen) {
+        const rand = e.c < 0 ? x0 : x0 + spalten * w;
+        const s = (rand - a.x) / (e.x - a.x);
+        ex = rand; ey = a.y + s * (e.y - a.y);
+        const n = feldOrt(m.nach);
+        teile.push(`<circle class="pfeil-ziel" cx="${n.x}" cy="${n.y}" r="${.42 * w}" stroke-width="${.08 * w}"/>`);
+      }
+      const L = Math.hypot(ex - a.x, ey - a.y), dicke = .17 * w, kopf = 2.6 * dicke;
+      const k = Math.max(0, (L - (draussen ? 0 : .12 * w) - kopf) / L);
+      teile.push(`<line class="pfeil" x1="${a.x}" y1="${a.y}" x2="${a.x + k * (ex - a.x)}" y2="${a.y + k * (ey - a.y)}" stroke-width="${dicke}" marker-end="url(#pfeilspitze)"/>`);
+    }
+  }
+  if (an && verlauf.length) {
+    const e = einordnung(verlauf.length - 1);
+    if (e) plakette(feldOrt(verlauf.at(-1).zug.nach), e.art, ARTEN[e.art].zeichen, ARTEN[e.art].name + (e.besserText ? ' · besser: ' + e.besserText : ''));
+  }
+  const ende = ergebnis(stellung);
+  if (ende === 'matt') plakette(feldOrt(koenig(stellung, gegner(stellung.amZug))), 'krone', '👑', 'Gewonnen');
+  else if (ende) for (const c of ['w', 'b']) plakette(feldOrt(koenig(stellung, c)), 'remis', '½', 'Remis');
+  if (!teile.length) return;
+  const W = brettEl.scrollWidth, H = brettEl.scrollHeight;
+  brettEl.insertAdjacentHTML('beforeend', `<svg class="ueberlagerung" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" aria-hidden="true">
+    <defs><marker id="pfeilspitze" viewBox="0 0 10 10" refX="0" refY="5" markerWidth="2.6" markerHeight="2.6" orient="auto"><path d="M0,0 L10,5 L0,10 z" class="pfeil-kopf"/></marker></defs>
+    ${teile.join('')}</svg>`);
+}
+
+let infoAlt = { schl: '', text: '' };
+function zeichneZugInfo(an, b) {
+  const el = $('#zug-info');
+  if (!an) { el.innerHTML = ''; return; }
+  const teile = [];
+  const v = verlauf.at(-1), e = v && einordnung(verlauf.length - 1);
+  if (e) teile.push(`${marke(e)} <b>${v.text}</b> ${ARTEN[e.art].name}${e.besserText ? ` · besser war <b>${e.besserText}</b>` : ''}`);
+  if (besterAn && b && !b.ende && b.von != null) {
+    const schl = `${b.von}-${b.nach}`;
+    if (infoAlt.stellung !== stellung || infoAlt.schl !== schl) {
+      const m = legaleZuege(stellung).find(z => z.von === b.von && z.nach === b.nach);
+      infoAlt = { stellung, schl, text: m ? notation(stellung, m) : '' };
+    }
+    if (infoAlt.text) teile.push(`Am besten jetzt: <b class="bester-text">${infoAlt.text}</b>`);
+  }
+  el.innerHTML = teile.join('<span class="trenner">·</span>');
+}
+addEventListener('resize', () => zeichneAnalyse());
 
 // ── Online-Karte ─────────────────────────────────────────────────────────────
 function zeichneOnline() {
@@ -532,6 +647,13 @@ $('#zurueck').onclick = () => {
 };
 $('#drehen').onclick = () => { gedreht = !gedreht; zeichne(); };
 $('#geister').onclick = e => { geister = geister ? 0 : 2; e.currentTarget.setAttribute('aria-pressed', String(!!geister)); zeichne(); };
+$('#bester').setAttribute('aria-pressed', String(besterAn));
+$('#bester').onclick = e => {
+  besterAn = !besterAn;
+  localStorage.setItem('moebius-schach:bester', besterAn ? 'an' : 'aus');
+  e.currentTarget.setAttribute('aria-pressed', String(besterAn));
+  zeichneAnalyse();
+};
 $('#bewertung').setAttribute('aria-pressed', String(bewertungAn));
 $('#bewertung').onclick = e => {
   bewertungAn = !bewertungAn;

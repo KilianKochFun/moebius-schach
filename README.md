@@ -21,6 +21,14 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
 - Bewertungsbalken links vom Brett: Nach jedem Zug rechnet die Engine in einem zweiten Worker bis
   zur „Balken-Tiefe“ (8–30, Regler unter dem Brett); darunter steht die erreichte Tiefe. Füllung nach
   Gewinnchance wie bei lichess, „M3“ = Matt in 3. Knopf „Bewertung“ schaltet ihn ab; online aus.
+- Bester Zug: grüner Pfeil auf dem Brett (über die Naht hinweg; liegt das Ziel hinter den sichtbaren
+  Geisterspalten, endet der Pfeil am Rand und das Zielfeld bekommt einen Ring), darunter als Text.
+  Knopf „Bester Zug“ schaltet das ab.
+- Einordnung jedes Zugs wie auf chess.com (`js/bewertung.js`): !! Brillant, ! Großartig, ★ Bester Zug,
+  👍 Exzellent, ✓ Gut, ?! Ungenauigkeit, ? Fehler, ?? Patzer — aus dem Verlust an Gewinnchance und an
+  Centibauern gegenüber dem Engine-Zug; „!“ = einziger guter Zug (zweitbester ≥ 15 % schlechter),
+  „!!“ = Figurenopfer, das die Engine für richtig hält. Marke am Zielfeld und in der Zugliste,
+  beim Drüberfahren steht, was besser gewesen wäre. Bei Matt bekommt der Sieger eine 👑.
 - Stockfish passt nicht: Es hat das ebene 8×8-Brett in seinen Angriffstabellen fest eingebaut, und
   seine Bewertung ist ein auf normalem Schach trainiertes Netz. `js/engine.js` ist eine eigene Engine
   mit derselben Suchtechnik (iterative Vertiefung, Alpha-Beta mit Nullfenster, Transpositionstabelle,

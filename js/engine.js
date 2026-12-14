@@ -339,7 +339,7 @@ function ttSpeichern(p, tiefe, wert, art, zug) {
 
 // ── Suche ────────────────────────────────────────────────────────────────────
 const KILLER = new Int32Array(MAXPLY * 2), HIST = new Int32Array(2 * 4096);
-let knoten = 0, frist = 0, abbruch = false, iteration = 0, wurzelZug = 0;
+let knoten = 0, frist = 0, abbruch = false, iteration = 0, wurzelZug = 0, ausschluss = 0;   // ausschluss: Wurzelzug, der nicht zählt (Zweitbester)
 let spielH1 = [], spielH2 = [];   // Stellungen der Partie vor der Wurzel (Wiederholung)
 const jetzt = () => performance.now();
 
@@ -463,6 +463,7 @@ function suche(p, tiefe, alpha, beta, nullOk) {
   let best = -INF, bestM = 0, legal = 0, ruhige = 0, gesucht = 0;
   for (let j = a; j < a + n; j++) {
     const m = naechster(a, j, a + n), nach = (m >> 6) & 63, fl = m >> 12;
+    if (p === 0 && m === ausschluss) continue;
     const ruhig = !Bd[nach] && !(fl & (EP | UMW));
     mache(p, m);
     if (illegal(p + 1)) continue;
@@ -574,7 +575,15 @@ export function besterZug(stellung, geschichte = [], { zeit: ms = 1000, tiefe: m
     if (Math.abs(w) > MATT_GRENZE && MATT - Math.abs(w) < iteration) break;   // Matt sicher gefunden
     if (jetzt() - start > ms * 0.5) break;      // die nächste Tiefe würde nicht mehr fertig
   }
-  return info(best, wert, erreicht);
+  const ergebnis = info(best, wert, erreicht);
+  // Analyse: wie gut wäre der zweitbeste Zug? (für „!“ = einziger guter Zug)
+  if (analyse && !abbruch && legal.length > 1 && erreicht > 1 && Math.abs(wert) < MATT_GRENZE) {
+    ausschluss = best;
+    const w = suche(0, Math.max(1, erreicht - 2), -INF, INF, false);
+    ausschluss = 0;
+    if (!abbruch) ergebnis.zweit = weiss * w;
+  }
+  return ergebnis;
 }
 
 // Nur für die Tests: Zuggenerator und Ziehen direkt prüfen.
