@@ -2,7 +2,7 @@
 // Umwandlung, Ton, Online-Partien. Die Regeln stehen in regeln.js, das 3D-Band
 // in band3d.js, die Verbindung zu Supabase in online.js.
 
-import { startStellung, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation, MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation } from './regeln.js';
+import { startStellung, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation, MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation, gegner } from './regeln.js';
 
 const $ = s => document.querySelector(s);
 const brettEl = $('#brett');
@@ -21,8 +21,11 @@ let online = null;            // Modul online.js, erst geladen, wenn gebraucht
 const ladeOnline = async () => (online ||= await import('./online.js'));
 const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const FARBE = { w: 'Weiß', b: 'Schwarz' };
-// Ziehen darf man lokal immer, online nur mit den eigenen Figuren, wenn man dran ist.
-const darfZiehen = () => !ergebnis(stellung) && !partie?.zeile?.ergebnis && !partie?.laedt && (!partie || partie.farbe === stellung.amZug);
+let ki = null;                // Partie gegen den Computer: { farbe (des Computers), stufe, denkt, info }
+// Ziehen darf man lokal immer, online nur mit den eigenen Figuren, wenn man dran ist,
+// gegen den Computer nur, wenn er nicht dran ist.
+const darfZiehen = () => !ergebnis(stellung) && !partie?.zeile?.ergebnis && !partie?.laedt && (!partie || partie.farbe === stellung.amZug)
+  && !(ki && stellung.amZug === ki.farbe);
 
 // ── Ton (im Browser erzeugt, keine Dateien) ──────────────────────────────────
 let audio = null;
@@ -93,7 +96,9 @@ function zeichne() {
   const wer = stellung.amZug === 'w' ? 'Weiß' : 'Schwarz';
   st.className = 'status' + (ende ? ' ende' : schachK >= 0 ? ' schach' : '');
   const aufgabe = partie?.zeile?.grund === 'Aufgabe' ? partie.zeile.ergebnis : null;
-  const amZug = partie?.farbe ? (stellung.amZug === partie.farbe ? `Du bist am Zug (${wer})` : `${wer} am Zug — dein Gegner`) : `${wer} am Zug`;
+  const amZug = partie?.farbe ? (stellung.amZug === partie.farbe ? `Du bist am Zug (${wer})` : `${wer} am Zug — dein Gegner`)
+    : ki ? (stellung.amZug === ki.farbe ? `${wer} am Zug — Computer denkt …` : `Du bist am Zug (${wer})`)
+    : `${wer} am Zug`;
   if (aufgabe) st.className = 'status ende';
   st.textContent = aufgabe ? `${aufgabe === '1-0' ? 'Schwarz' : 'Weiß'} hat aufgegeben — ${aufgabe === '1-0' ? 'Weiß' : 'Schwarz'} gewinnt`
     : ende === 'matt' ? `Schachmatt — ${stellung.amZug === 'w' ? 'Schwarz' : 'Weiß'} gewinnt`
@@ -118,6 +123,7 @@ function zeichne() {
   $('#zugzahl').textContent = verlauf.length ? `${verlauf.length} Halbzüge` : '';
   $('#zurueck').disabled = !verlauf.length || !!partie;
   $('#neu').disabled = !!partie;
+  zeichneKI();
   zeichneOnline();
   zeichneNaht();
   if (gleich(stellung.naht, MOEBIUS)) band?.zeige(stellung, letzter);
@@ -163,8 +169,10 @@ function setzeNaht(neu) {
   if (verlauf.length && !confirm('Neue Naht — die laufende Partie wird neu gestartet. Weiter?')) { zeichne(); return; }
   naht = [...neu];
   $('#naht-feld').classList.remove('falsch');
+  kiStoppen();
   stellung = startStellung(naht); verlauf = []; auswahl = null;
   zeichne();
+  kiZiehen();
 }
 $('#naht-knoepfe').addEventListener('click', e => {
   const art = e.target.closest('[data-naht]')?.dataset.naht;
@@ -175,6 +183,84 @@ $('#naht-feld').addEventListener('change', e => {
   if (istPermutation(werte)) { e.target.classList.remove('falsch'); setzeNaht(werte); }
   else { e.target.classList.add('falsch'); $('#naht-hinweis').textContent = 'Bitte jede Zahl 1–8 genau einmal, z. B. 8 7 6 5 4 3 2 1.'; }
 });
+
+// ── Gegen den Computer (engine.js, im Hintergrund über engine-worker.js) ─────
+const STUFEN = {
+  leicht: { name: 'Leicht', zeit: 300, tiefe: 1, rauschen: 150 },
+  mittel: { name: 'Mittel', zeit: 600, tiefe: 3, rauschen: 40 },
+  stark: { name: 'Stark', zeit: 2500, tiefe: 64, rauschen: 0 },
+};
+let stufe = STUFEN[localStorage.getItem('moebius-schach:stufe')] ? localStorage.getItem('moebius-schach:stufe') : 'mittel';
+let rechner = null, kiNr = 0;
+
+function zeichneKI() {
+  const inhalt = $('#ki-inhalt'), st = $('#ki-status');
+  if (partie) { st.textContent = ''; inhalt.innerHTML = '<p class="leise">Während einer Online-Partie aus.</p>'; return; }
+  st.textContent = ki?.denkt ? 'denkt …' : '';
+  const stufen = `<div class="knopfreihe stufen">${Object.entries(STUFEN).map(([k, v]) =>
+    `<button data-stufe="${k}" aria-pressed="${k === (ki?.stufe || stufe)}">${v.name}</button>`).join('')}</div>`;
+  inhalt.innerHTML = !ki
+    ? `${stufen}<div class="knopfreihe"><button class="haupt" data-ki="w">Ich spiele Weiß</button><button data-ki="b">Schwarz</button></div>`
+    : `<p>Du spielst <b>${FARBE[gegner(ki.farbe)]}</b>.${ki.info ? ` <span class="leise">${esc(ki.info)}</span>` : ''}</p>
+       ${stufen}<div class="knopfreihe"><button data-a="ki-ende">Beenden</button></div>`;
+  inhalt.querySelectorAll('[data-stufe]').forEach(b => b.onclick = () => {
+    stufe = b.dataset.stufe;
+    localStorage.setItem('moebius-schach:stufe', stufe);
+    if (ki) ki.stufe = stufe;
+    zeichneKI();
+  });
+  inhalt.querySelectorAll('[data-ki]').forEach(b => b.onclick = () => kiStarten(b.dataset.ki));
+  inhalt.querySelector('[data-a=ki-ende]')?.addEventListener('click', () => { kiStoppen(); ki = null; zeichne(); });
+}
+
+function kiStarten(farbeMensch) {
+  kiStoppen();
+  ki = { farbe: gegner(farbeMensch), stufe, denkt: false, info: '' };
+  stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = farbeMensch === 'b';
+  zeichne();
+  kiZiehen();
+}
+
+// laufende Rechnung abbrechen (der Thread wird beendet, sein Ergebnis verworfen)
+function kiStoppen() {
+  kiNr++;
+  if (ki?.denkt) { rechner?.terminate(); rechner = null; ki.denkt = false; }
+}
+
+function rechne(daten) {
+  const direkt = () => import('./engine.js').then(m => m.besterZug(daten.stellung, daten.geschichte, daten.stufe));
+  return new Promise((ok, fehler) => {
+    try { rechner ||= new Worker(new URL('./engine-worker.js', import.meta.url), { type: 'module' }); }
+    catch { return direkt().then(ok, fehler); }
+    rechner.onmessage = e => (e.data.fehler ? fehler(new Error(e.data.fehler)) : ok(e.data.ergebnis));
+    rechner.onerror = e => { e.preventDefault(); rechner = null; direkt().then(ok, fehler); };   // ohne Worker: im Vordergrund
+    rechner.postMessage(daten);
+  });
+}
+
+const bewertungText = r => r.matt
+  ? `Matt in ${Math.abs(r.matt)} für ${r.matt > 0 ? 'Weiß' : 'Schwarz'}`
+  : `Bewertung ${r.wert > 0 ? '+' : r.wert < 0 ? '−' : '±'}${(Math.abs(r.wert) / 100).toFixed(1).replace('.', ',')}`;
+
+async function kiZiehen() {
+  if (!ki || partie || ki.denkt || stellung.amZug !== ki.farbe || ergebnis(stellung)) return;
+  const nr = ++kiNr, start = performance.now(), vorher = stellung;
+  ki.denkt = true;
+  zeichne();
+  try {
+    const r = await rechne({ stellung, geschichte: verlauf.map(v => v.vorher), stufe: STUFEN[ki.stufe] });
+    await new Promise(ok => setTimeout(ok, Math.max(0, 350 - (performance.now() - start))));   // nicht schneller als ein Blinzeln
+    if (nr !== kiNr || !ki || stellung !== vorher) return;
+    ki.denkt = false;
+    const zug = r && legaleZuege(stellung).find(m => m.von === r.von && m.nach === r.nach);
+    if (!zug) { ki.info = 'Kein Zug gefunden.'; zeichne(); return; }
+    ki.info = `Tiefe ${r.tiefe} · ${bewertungText(r)}`;
+    fuehreAus(zug, 'q');
+  } catch (err) {
+    if (nr !== kiNr || !ki) return;
+    ki.denkt = false; ki.info = `Fehler: ${err.message}`; zeichne();
+  }
+}
 
 // ── Online-Karte ─────────────────────────────────────────────────────────────
 function zeichneOnline() {
@@ -249,6 +335,7 @@ async function neuLaden() {
 }
 
 async function onlineStarten(id) {
+  kiStoppen(); ki = null;
   partie?.abmelden?.();
   partie = { id, farbe: null, gegnerDa: false, laedt: true };
   zeichne();
@@ -302,6 +389,10 @@ function umwandlungWaehlen(farbe) {
 
 async function ziehen(zug) {
   const um = zug.umwandlung ? await umwandlungWaehlen(stellung.brett[zug.von].c) : 'q';
+  await fuehreAus(zug, um);
+}
+
+async function fuehreAus(zug, um) {
   const text = notation(stellung, zug, um);
   const nr = verlauf.length;
   verlauf.push({ vorher: stellung, zug, text });
@@ -310,6 +401,7 @@ async function ziehen(zug) {
   const e = ergebnis(stellung);
   ton(e ? 'ende' : imSchach(stellung) ? 'schach' : zug.schlag != null ? 'schlag' : 'zug');
   zeichne();
+  kiZiehen();
   if (partie) {
     // Ende gleich mitschicken: Matt gewinnt, wer gezogen hat
     const erg = e === 'matt' ? (stellung.amZug === 'w' ? '0-1' : '1-0') : e ? '½-½' : null;
@@ -361,8 +453,17 @@ addEventListener('pointerup', e => {
 });
 
 // ── Knöpfe ───────────────────────────────────────────────────────────────────
-$('#neu').onclick = () => { stellung = startStellung(naht); verlauf = []; auswahl = null; zeichne(); };
-$('#zurueck').onclick = () => { const v = verlauf.pop(); if (v) { stellung = v.vorher; auswahl = null; zeichne(); } };
+$('#neu').onclick = () => { kiStoppen(); stellung = startStellung(naht); verlauf = []; auswahl = null; zeichne(); kiZiehen(); };
+$('#zurueck').onclick = () => {
+  kiStoppen();
+  let v = verlauf.pop();
+  if (!v) return;
+  stellung = v.vorher;
+  // gegen den Computer bis zum eigenen Zug zurück (seine Antwort und den eigenen Zug)
+  if (ki && stellung.amZug === ki.farbe && verlauf.length) { v = verlauf.pop(); stellung = v.vorher; }
+  auswahl = null; zeichne();
+  kiZiehen();
+};
 $('#drehen').onclick = () => { gedreht = !gedreht; zeichne(); };
 $('#geister').onclick = e => { geister = geister ? 0 : 2; e.currentTarget.setAttribute('aria-pressed', String(!!geister)); zeichne(); };
 $('#ton').onclick = e => { tonAn = !tonAn; e.currentTarget.setAttribute('aria-pressed', String(tonAn)); };

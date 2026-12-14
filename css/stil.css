@@ -119,3 +119,8 @@ button.haupt:hover { background: #ebc272; }
 .naht-eingabe input.falsch { border-color: var(--schach); }
 .naht-eingabe input:disabled { opacity: .6; }
 #naht-hinweis { margin: 6px 0 0; min-height: 1em; }
+
+/* Gegen den Computer */
+.ki-karte p { margin: 0 0 10px; }
+.ki-karte .knopfreihe + .knopfreihe { margin-top: 8px; }
+.stufen button { padding: 6px 12px; }

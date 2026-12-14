@@ -12,7 +12,19 @@ Links und rechts sind mit einer Spiegelung verklebt (a3 grenzt an h6, a1 an h8),
 die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf demselben Raum.
 
 - **Starten:** `npm start` (bzw. `python3 -m http.server 8642 --bind 127.0.0.1`), dann <http://127.0.0.1:8642/>
-- **Tests der Regeln:** `npm test`
+- **Tests der Regeln und der Engine:** `npm test`
+
+## Gegen den Computer
+- Karte „Gegen den Computer“: Stärke wählen (Leicht, Mittel, Stark), dann Weiß oder Schwarz.
+  „Zug zurück“ nimmt die Antwort des Computers und den eigenen Zug zurück.
+- Stockfish passt nicht: Es hat das ebene 8×8-Brett in seinen Angriffstabellen fest eingebaut, und
+  seine Bewertung ist ein auf normalem Schach trainiertes Netz. `js/engine.js` ist eine eigene Engine
+  mit derselben Suchtechnik (iterative Vertiefung, Alpha-Beta mit Nullfenster, Transpositionstabelle,
+  Ruhesuche, Nullzug, späte Zugreduktion, Killer/History), aber auf der Geometrie des Bandes:
+  Strahlen, Sprünge und Bauernschläge werden pro Naht σ aus `reduziere()` vorberechnet. Läuft in
+  einem Web Worker (`js/engine-worker.js`), etwa 800 000 Stellungen pro Sekunde.
+- `test/engine.test.mjs` vergleicht die Engine auf Zufallspartien (Möbius, Zylinder, gewürfelt)
+  Zug für Zug mit `js/regeln.js`: gleiche legale Züge, gleiches Schach, gleiche Stellung danach.
 
 ## Online spielen
 - „Ich spiele Weiß/Schwarz/Zufällig“ legt eine Partie an; der Link `…/?p=<code>` geht an den Gegner.

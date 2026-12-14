@@ -177,6 +177,7 @@ export const imSchach = (s, c = s.amZug) => angegriffen(s, koenig(s, c), gegner(
 export function ziehe(s0, zug, umwandlungIn = 'q') {
   const s = kopie(s0);
   const f = s.brett[zug.von];
+  const bauer = f.t === 'p';                             // vor der Umwandlung merken (50-Züge-Regel)
   const schlug = zug.schlag != null ? s.brett[zug.schlag] : null;
   if (zug.schlag != null) s.brett[zug.schlag] = null;
   s.brett[zug.von] = null;
@@ -191,7 +192,7 @@ export function ziehe(s0, zug, umwandlungIn = 'q') {
     s.brett[idx(vx, y)] = null; t.bewegt = true; s.brett[idx(nx, y)] = t;
   }
   s.ep = zug.doppel != null ? { feld: zug.doppel, opfer: zug.nach } : null;
-  s.halbzuege = f.t === 'p' || schlug ? 0 : s.halbzuege + 1;
+  s.halbzuege = bauer || schlug ? 0 : s.halbzuege + 1;
   if (s.amZug === 'b') s.zugNr++;
   s.amZug = gegner(s.amZug);
   return s;
