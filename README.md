@@ -6,6 +6,11 @@ Schach auf dem Möbiusband: Das Brett ist der Quotientenraum
 
 Links und rechts sind mit einer Spiegelung verklebt (a3 grenzt an h6, a1 an h8), oben und unten sind Rand.
 
+**Gewürfelte Naht:** Allgemein klebt eine Permutation σ der Reihen die Kanten zusammen,
+(8, y) ∼ (0, σ(y)) — Reihe für Reihe, diskret. Möbius ist σ(y) = 9 − y, der Zylinder σ = id;
+🎲 würfelt σ, oder man tippt σ(1), …, σ(8) ein. Die Karte „Die Naht σ“ zeigt die Zuordnung und
+die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf demselben Raum.
+
 - **Starten:** `npm start` (bzw. `python3 -m http.server 8642 --bind 127.0.0.1`), dann <http://127.0.0.1:8642/>
 - **Tests der Regeln:** `npm test`
 
@@ -21,11 +26,11 @@ Links und rechts sind mit einer Spiegelung verklebt (a3 grenzt an h6, a1 an h8),
   Migration einspielen: `node ../Russisch/scripts/migrate.mjs supabase/migrations/<datei>.sql`.
 
 ## Regeln auf dem Band
-- Gerechnet wird in der universellen Überlagerung ℤ × {0,…,7} mit T(x, y) = (x + 8, 7 − y)
-  (`js/regeln.js`). Läufer, Turm und Dame ziehen dort geradeaus; ein Turm auf leerer Reihe
-  läuft einmal ums Band (eigene und gespiegelte Reihe).
-- Nicht orientierbar: Jede Figur trägt eine Orientierung, die beim Überqueren der Naht kippt
-  (sie steht dann auf dem Kopf). Beim Bauern kehrt das die Zugrichtung um; er wird am Rand
+- Gerechnet wird in der Überlagerung ℤ × {0,…,7} mit T(x, y) = (x + 8, σ(y)) (`js/regeln.js`),
+  genau so, wie es die Geisterspalten zeigen. Läufer, Turm und Dame ziehen dort geradeaus; ein
+  Turm auf leerer Reihe läuft ums Band durch alle Reihen im Zyklus von σ.
+- Orientierung: Jede Figur trägt eine; sie kippt beim Überqueren, wenn die angewandte Abbildung
+  an der Landereihe fällt (Möbius: immer, Zylinder: nie). Die Figur steht dann auf dem Kopf. Beim Bauern kehrt das die Zugrichtung um; er wird am Rand
   umgewandelt, den er in seiner Richtung erreicht.
 - Das Schachbrettmuster passt über die Naht nicht zusammen — Läufer wechseln dort die Farbe.
 - Sonst normale Regeln (Rochade, en passant, Umwandlung, Schach, Matt, Patt, 50 Züge).

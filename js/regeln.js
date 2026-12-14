@@ -10,6 +10,15 @@
 // und Dame ziehen geradeaus im Streifen, der Punkt wird danach auf das
 // Grundfeld 0 ≤ x ≤ 7 zurückgeholt. Jede Naht-Überquerung spiegelt y.
 //
+// Verallgemeinert (Kilian, 14.12.2026): Die Naht ist eine beliebige Permutation
+// σ der Reihen, rechts raus aus h auf Reihe y heißt links rein in a auf Reihe
+// σ(y) — also T(x, y) = (x + 8, σ(y)), diskret Reihe für Reihe verklebt.
+// Möbius ist σ(y) = 7 − y, der Zylinder σ = id, sonst gewürfelt. Gerechnet
+// wird genauso: geradeaus in der Überlagerung (die Geisterspalten zeigen sie),
+// beim Zurückholen wird für jede Überquerung σ bzw. σ⁻¹ angewandt. Ob die
+// Orientierung kippt, sagt die lokale Monotonie der angewandten Abbildung an
+// der Landereihe (fällt sie, steht die Figur danach auf dem Kopf).
+//
 // Weil das Band nicht orientierbar ist, trägt jede Figur eine Orientierung
 // o ∈ {+1, −1}; sie kippt bei jeder Naht-Überquerung. Für den Zug zählt sie
 // nur beim Bauern: Sein „vorwärts“ ist o · (Weiß +1, Schwarz −1). Ein Bauer,
@@ -24,19 +33,34 @@ export const idx = (x, y) => y * 8 + x;
 export const xy = i => [i % 8, Math.floor(i / 8)];
 export const feldName = i => LINIEN[i % 8] + (Math.floor(i / 8) + 1);
 
-// Punkt (X, Y) der Überlagerung → Feld des Bandes und Anzahl der Spiegelungen
-// (gerade/ungerade). Außerhalb der Reihen 0…7: Rand, kein Feld.
-export function reduziere(X, Y) {
+export const MOEBIUS = [7, 6, 5, 4, 3, 2, 1, 0];
+export const ZYLINDER = [0, 1, 2, 3, 4, 5, 6, 7];
+export const istPermutation = p => Array.isArray(p) && p.length === 8 && [...p].sort((a, b) => a - b).every((v, k) => v === k);
+export const invers = p => { const q = Array(8); p.forEach((v, k) => { q[v] = k; }); return q; };
+export function wuerfleNaht(zufall = Math.random) {
+  const p = [...ZYLINDER];
+  for (let k = 7; k > 0; k--) { const j = Math.floor(zufall() * (k + 1)); [p[k], p[j]] = [p[j], p[k]]; }
+  return p;
+}
+
+// Punkt (X, Y) der Überlagerung → Feld des Bandes. naht: σ (Standard Möbius).
+// gespiegelt: Orientierung kippt; ueberNaht: mindestens eine Überquerung.
+// Außerhalb der Reihen 0…7: Rand, kein Feld.
+export function reduziere(X, Y, naht = MOEBIUS) {
   if (Y < 0 || Y > 7) return null;
-  let k = 0;
-  while (X < 0) { X += 8; Y = 7 - Y; k++; }
-  while (X > 7) { X -= 8; Y = 7 - Y; k++; }
-  return { i: idx(X, Y), gespiegelt: k % 2 === 1 };
+  const inv = invers(naht);
+  const schritte = [];                                   // angewandte Abbildungen, in Reihenfolge
+  while (X > 7) { X -= 8; schritte.push(naht); }
+  while (X < 0) { X += 8; schritte.push(inv); }
+  const g = t => schritte.reduce((y, f) => f[y], t);
+  // lokale Monotonie von g an Y (am Rand mit dem Nachbarn darunter)
+  const steigt = Y < 7 ? g(Y + 1) > g(Y) : g(Y) > g(Y - 1);
+  return { i: idx(X, g(Y)), gespiegelt: schritte.length > 0 && !steigt, ueberNaht: schritte.length > 0 };
 }
 
 const fig = (t, c) => ({ t, c, o: 1, bewegt: false });
 
-export function startStellung() {
+export function startStellung(naht = MOEBIUS) {
   const brett = Array(64).fill(null);
   const reihe = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
   for (let x = 0; x < 8; x++) {
@@ -45,10 +69,10 @@ export function startStellung() {
     brett[idx(x, 6)] = fig('p', 'b');
     brett[idx(x, 7)] = fig(reihe[x], 'b');
   }
-  return { brett, amZug: 'w', ep: null, halbzuege: 0, zugNr: 1 };
+  return { brett, amZug: 'w', ep: null, halbzuege: 0, zugNr: 1, naht: [...naht] };
 }
 
-export const kopie = s => ({ ...s, brett: s.brett.map(f => (f ? { ...f } : null)), ep: s.ep ? { ...s.ep } : null });
+export const kopie = s => ({ ...s, naht: [...s.naht], brett: s.brett.map(f => (f ? { ...f } : null)), ep: s.ep ? { ...s.ep } : null });
 
 const GERADE = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 const SCHRAEG = [[1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -62,7 +86,8 @@ function pseudoZuege(s, von, nurAngriffe = false) {
   if (!f) return [];
   const [x, y] = xy(von);
   const z = [];
-  const ziel = (r, extra = {}) => z.push({ von, nach: r.i, gespiegelt: r.gespiegelt, ...extra });
+  const ziel = (r, extra = {}) => z.push({ von, nach: r.i, gespiegelt: r.gespiegelt, ueberNaht: r.ueberNaht, ...extra });
+  const red = (X, Y) => reduziere(X, Y, s.naht);
   const feind = i => s.brett[i] && s.brett[i].c !== f.c;
 
   if (f.t === 'p') {
@@ -70,7 +95,7 @@ function pseudoZuege(s, von, nurAngriffe = false) {
     const randY = vor > 0 ? 7 : 0;                         // hier wird umgewandelt (im Streifen)
     // Schlagen schräg vorwärts — auch über die Naht
     for (const dx of [-1, 1]) {
-      const r = reduziere(x + dx, y + vor);
+      const r = red(x + dx, y + vor);
       if (!r) continue;
       const um = y + vor === randY;
       if (nurAngriffe) { ziel(r); continue; }
@@ -79,10 +104,10 @@ function pseudoZuege(s, von, nurAngriffe = false) {
     }
     if (nurAngriffe) return z;
     // Geradeaus (senkrecht, nie über die Naht)
-    const r1 = reduziere(x, y + vor);
+    const r1 = red(x, y + vor);
     if (r1 && !s.brett[r1.i]) {
       ziel(r1, { umwandlung: y + vor === randY });
-      const r2 = reduziere(x, y + 2 * vor);
+      const r2 = red(x, y + 2 * vor);
       if (!f.bewegt && r2 && !s.brett[r2.i]) ziel(r2, { doppel: r1.i });
     }
     return z;
@@ -92,7 +117,7 @@ function pseudoZuege(s, von, nurAngriffe = false) {
     const sprung = f.t === 'n' ? SPRINGER : [...GERADE, ...SCHRAEG];
     const gesehen = new Set();
     for (const [dx, dy] of sprung) {
-      const r = reduziere(x + dx, y + dy);
+      const r = red(x + dx, y + dy);
       if (!r || r.i === von || gesehen.has(r.i)) continue;
       gesehen.add(r.i);
       if (!s.brett[r.i] || feind(r.i)) ziel(r, s.brett[r.i] ? { schlag: r.i } : {});
@@ -101,15 +126,15 @@ function pseudoZuege(s, von, nurAngriffe = false) {
     return z;
   }
 
-  // Läufer, Turm, Dame: geradeaus im Streifen. Waagerecht geht es einmal um
-  // das ganze Band (nach 8 Feldern auf der gespiegelten Reihe, nach 16 zurück).
+  // Läufer, Turm, Dame: geradeaus im Streifen. Waagerecht geht es ums Band,
+  // bis der Strahl wieder am Ausgangsfeld ankommt (Möbius: nach 16 Feldern;
+  // allgemein nach 8 × Zykluslänge der Reihe unter σ, höchstens 64).
   // Dasselbe Feld kann von links und von rechts erreicht werden (ums Band
-  // herum) — nur einmal zählen; die Spiegelungs-Parität ist dabei dieselbe,
-  // denn sie hängt nur davon ab, ob die Reihe y oder 7−y ist.
+  // herum) — nur einmal zählen (der zuerst gefundene Weg gilt).
   const gesehen = new Set();
   for (const [dx, dy] of RICHTUNGEN[f.t]) {
-    for (let k = 1; k < 16; k++) {
-      const r = reduziere(x + dx * k, y + dy * k);
+    for (let k = 1; k <= 64; k++) {
+      const r = red(x + dx * k, y + dy * k);
       if (!r || r.i === von) break;
       const besetzt = s.brett[r.i];
       if (!gesehen.has(r.i) && (!besetzt || feind(r.i))) { gesehen.add(r.i); ziel(r, besetzt ? { schlag: r.i } : {}); }
@@ -209,7 +234,7 @@ export function notation(s, zug, umwandlungIn = 'q') {
   if (zug.schlag != null) t += '×';
   t += feldName(zug.nach);
   if (zug.umwandlung) t += '=' + FIGURINE[f.c][umwandlungIn];
-  if (zug.gespiegelt) t += '⤨';
+  if (zug.ueberNaht) t += '⤨';
   const nachher = ziehe(s, zug, umwandlungIn);
   const e = ergebnis(nachher);
   if (e === 'matt') t += '#'; else if (imSchach(nachher)) t += '+';

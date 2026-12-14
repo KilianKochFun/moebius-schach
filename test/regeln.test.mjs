@@ -18,9 +18,10 @@ const zuegeVon = (s, feld) => {
 const ziele = z => z.map(m => feldName(m.nach)).sort();
 
 test('Naht: (−1, y) ist h(8−y) gespiegelt, (8, y) ist a(8−y)', () => {
-  assert.deepEqual(reduziere(-1, 0), { i: idx(7, 7), gespiegelt: true });   // links neben a1 liegt h8
-  assert.deepEqual(reduziere(8, 3), { i: idx(0, 4), gespiegelt: true });    // rechts neben h4 liegt a5
-  assert.deepEqual(reduziere(16, 3), { i: idx(0, 3), gespiegelt: false });  // zweimal herum: wie vorher
+  assert.deepEqual(reduziere(-1, 0), { i: idx(7, 7), gespiegelt: true, ueberNaht: true });   // links neben a1 liegt h8
+  assert.deepEqual(reduziere(8, 3), { i: idx(0, 4), gespiegelt: true, ueberNaht: true });    // rechts neben h4 liegt a5
+  assert.deepEqual(reduziere(16, 3), { i: idx(0, 3), gespiegelt: false, ueberNaht: true });  // zweimal herum: wie vorher
+  assert.deepEqual(reduziere(3, 3), { i: idx(3, 3), gespiegelt: false, ueberNaht: false });
   assert.equal(reduziere(3, 8), null);                                       // oben ist Rand
 });
 
@@ -102,4 +103,46 @@ test('Matt über die Naht: Dame b7 und Turm, König auf h8 hat keinen Ausweg', (
   assert.ok(imSchach(s));
   const e = ergebnis(s);
   assert.ok(e === 'matt' || legaleZuege(s).length > 0);
+});
+
+// ── Gewürfelte Naht σ ─────────────────────────────────────────────────────────
+import { MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation, invers } from '../js/regeln.js';
+
+test('Zylinder (σ = id): über die Naht ohne Spiegelung, Turm a3 erreicht h3', () => {
+  const s = startStellung(ZYLINDER);
+  s.brett = Array(64).fill(null);
+  s.brett[idx(0, 2)] = { t: 'r', c: 'w', o: 1, bewegt: true };
+  s.brett[idx(4, 0)] = { t: 'k', c: 'w', o: 1, bewegt: true };
+  s.brett[idx(4, 7)] = { t: 'k', c: 'b', o: 1, bewegt: true };
+  const z = legaleZuege(s, idx(0, 2));
+  assert.equal(z.length, 7 + 7);
+  const h3 = z.find(m => feldName(m.nach) === 'h3');
+  assert.ok(h3.ueberNaht && !h3.gespiegelt || !h3.ueberNaht);   // h3 von links über die Naht oder direkt von rechts
+  assert.deepEqual(reduziere(-1, 2, ZYLINDER), { i: idx(7, 2), gespiegelt: false, ueberNaht: true });
+});
+
+test('Gewürfelte Naht: rechts raus auf Reihe y, links rein auf σ(y); Orientierung nach Monotonie', () => {
+  const sigma = [2, 0, 1, 3, 4, 5, 6, 7];                 // Zyklus (1 3 2), Rest fest
+  assert.ok(istPermutation(sigma));
+  assert.deepEqual(invers(sigma), [1, 2, 0, 3, 4, 5, 6, 7]);
+  assert.deepEqual(reduziere(8, 0, sigma), { i: idx(0, 2), gespiegelt: true, ueberNaht: true });    // σ(1) = 0 < σ(0) = 2: fällt
+  assert.deepEqual(reduziere(8, 5, sigma), { i: idx(0, 5), gespiegelt: false, ueberNaht: true });   // σ steigt bei 5
+  assert.deepEqual(reduziere(-1, 2, sigma), { i: idx(7, 0), gespiegelt: false, ueberNaht: true });  // σ⁻¹(2) = 0, σ⁻¹ steigt bei 2 (σ⁻¹(3) = 3)
+  // Turm auf a1, leeres Brett: waagerecht durch den ganzen Zyklus der Reihe 1 (Reihen 1, 3, 2)
+  const s = startStellung(sigma);
+  s.brett = Array(64).fill(null);
+  s.brett[idx(0, 0)] = { t: 'r', c: 'w', o: 1, bewegt: true };
+  s.brett[idx(4, 5)] = { t: 'k', c: 'w', o: 1, bewegt: true };
+  s.brett[idx(4, 7)] = { t: 'k', c: 'b', o: 1, bewegt: true };
+  const ziele = new Set(legaleZuege(s, idx(0, 0)).map(m => feldName(m.nach)));
+  for (const f of ['h1', 'b3', 'h3', 'b2', 'h2', 'c1']) assert.ok(ziele.has(f), f);
+  assert.ok(!ziele.has('b4'));
+});
+
+test('Würfeln gibt immer eine Permutation; die Stellung merkt sich ihre Naht', () => {
+  for (let k = 0; k < 50; k++) assert.ok(istPermutation(wuerfleNaht()));
+  const s = startStellung([1, 0, 2, 3, 4, 5, 6, 7]);
+  const t = ziehe(s, legaleZuege(s).find(m => feldName(m.von) === 'e2' && feldName(m.nach) === 'e4'));
+  assert.deepEqual(t.naht, [1, 0, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(startStellung().naht, MOEBIUS);
 });

@@ -2,13 +2,14 @@
 // Umwandlung, Ton, Online-Partien. Die Regeln stehen in regeln.js, das 3D-Band
 // in band3d.js, die Verbindung zu Supabase in online.js.
 
-import { startStellung, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation } from './regeln.js';
+import { startStellung, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation, MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation } from './regeln.js';
 
 const $ = s => document.querySelector(s);
 const brettEl = $('#brett');
 const bild = f => `figuren/cburnett/${f.c}${f.t.toUpperCase()}.svg`;
 
-let stellung = startStellung();
+let naht = [...MOEBIUS];       // σ für lokale Partien (online: aus der Partie)
+let stellung = startStellung(naht);
 let verlauf = [];             // [{ vorher, zug, text }]
 let auswahl = null;           // gewähltes Feld (0…63)
 let gedreht = false;
@@ -56,7 +57,7 @@ function zeichne() {
     teile.push(`<div class="beschriftung">${Y + 1}</div>`);
     for (let c = 0; c < spalten; c++) {
       const X = coverX(c);
-      const { i, gespiegelt } = reduziere(X, Y);
+      const { i, gespiegelt } = reduziere(X, Y, stellung.naht);
       const geist = X < 0 || X > 7;
       const [x, y] = xy(i);
       // Farbe des echten Feldes — über die Naht passt das Schachbrettmuster nicht:
@@ -68,7 +69,7 @@ function zeichne() {
       if (letzter && (i === letzter.von || i === letzter.nach)) kl.push('letzter');
       if (i === auswahl) kl.push('gewaehlt');
       const z = ziele.find(m => m.nach === i);
-      if (z) { kl.push('ziel'); if (z.schlag != null) kl.push('schlag'); if (z.gespiegelt) kl.push('naht-ziel'); }
+      if (z) { kl.push('ziel'); if (z.schlag != null) kl.push('schlag'); if (z.ueberNaht) kl.push('naht-ziel'); }
       if (i === schachK) kl.push('schach-feld');
       const f = stellung.brett[i];
       // Orientierung: eigene der Figur, im Geisterbild zusätzlich gespiegelt
@@ -108,7 +109,7 @@ function zeichne() {
     const z = [];
     for (let k = 0; k < verlauf.length; k += 2) {
       const a = verlauf[k], b = verlauf[k + 1];
-      const zug = v => `<span class="zug${v.zug.gespiegelt ? ' naht' : ''}">${v.text}</span>`;
+      const zug = v => `<span class="zug${v.zug.ueberNaht ? ' naht' : ''}">${v.text}</span>`;
       z.push(`<li>${zug(a)}${b ? zug(b) : ''}</li>`);
     }
     liste.innerHTML = z.join('');
@@ -118,8 +119,62 @@ function zeichne() {
   $('#zurueck').disabled = !verlauf.length || !!partie;
   $('#neu').disabled = !!partie;
   zeichneOnline();
-  band?.zeige(stellung, letzter);
+  zeichneNaht();
+  if (gleich(stellung.naht, MOEBIUS)) band?.zeige(stellung, letzter);
 }
+
+// ── Naht σ: Diagramm, Eingabe, Würfeln ───────────────────────────────────────
+const gleich = (p, q) => p.every((v, k) => v === q[k]);
+function zyklen(p) {
+  const gesehen = new Set(), z = [];
+  for (let k = 0; k < 8; k++) {
+    if (gesehen.has(k)) continue;
+    const c = []; let j = k;
+    while (!gesehen.has(j)) { gesehen.add(j); c.push(j + 1); j = p[j]; }
+    z.push('(' + c.join(' ') + ')');
+  }
+  return z.join('');
+}
+function zeichneNaht() {
+  const p = stellung.naht;
+  const name = gleich(p, MOEBIUS) ? 'Möbiusband' : gleich(p, ZYLINDER) ? 'Zylinder' : 'gewürfelt';
+  $('#naht-name').textContent = `${name} · Zyklen ${zyklen(p)}`;
+  $('#formel').textContent = `𝕄 = [0,8] × [0,8] ⁄ (8, y) ∼ (0, ${gleich(p, MOEBIUS) ? '9 − y' : gleich(p, ZYLINDER) ? 'y' : 'σ(y)'})`;
+  // Diagramm: links die Reihen am rechten Rand (h), rechts die am linken Rand (a)
+  const yPos = r => 18 + (7 - r) * 22, L = 70, R = 250;
+  const farbe = r => `hsl(${r * 45}, 70%, 62%)`;
+  const linien = p.map((q, r) => `<path d="M ${L} ${yPos(r)} C ${L + 70} ${yPos(r)}, ${R - 70} ${yPos(q)}, ${R} ${yPos(q)}" stroke="${farbe(r)}" stroke-width="2.2" fill="none" opacity=".9"/>`).join('');
+  const punkte = [...Array(8).keys()].map(r => `
+    <circle cx="${L}" cy="${yPos(r)}" r="4" fill="${farbe(r)}"/><text x="${L - 12}" y="${yPos(r) + 4}" text-anchor="end">h${r + 1}</text>
+    <circle cx="${R}" cy="${yPos(r)}" r="4" fill="#ece8e1"/><text x="${R + 12}" y="${yPos(r) + 4}">a${r + 1}</text>`).join('');
+  $('#naht-bild').innerHTML = `<svg viewBox="0 0 320 196" font-size="11" fill="#9a9aa3" font-family="Georgia, serif" role="img" aria-label="Naht-Abbildung">
+    <text x="${L}" y="10" text-anchor="middle" fill="#e0b35a">rechter Rand</text><text x="${R}" y="10" text-anchor="middle" fill="#e0b35a">linker Rand</text>
+    ${linien}${punkte}</svg>`;
+  const feld = $('#naht-feld');
+  if (document.activeElement !== feld) feld.value = p.map(v => v + 1).join(' ');
+  const gesperrt = !!partie;
+  feld.disabled = gesperrt;
+  $('#naht-knoepfe').querySelectorAll('button').forEach(b => { b.disabled = gesperrt; });
+  $('#naht-hinweis').textContent = gesperrt ? 'Online gilt die Naht der Partie.' : verlauf.length ? 'Eine neue Naht startet eine neue Partie.' : '';
+  $('#band-karte').hidden = !gleich(p, MOEBIUS);
+}
+function setzeNaht(neu) {
+  if (partie || !istPermutation(neu)) return;
+  if (verlauf.length && !confirm('Neue Naht — die laufende Partie wird neu gestartet. Weiter?')) { zeichne(); return; }
+  naht = [...neu];
+  $('#naht-feld').classList.remove('falsch');
+  stellung = startStellung(naht); verlauf = []; auswahl = null;
+  zeichne();
+}
+$('#naht-knoepfe').addEventListener('click', e => {
+  const art = e.target.closest('[data-naht]')?.dataset.naht;
+  if (art) setzeNaht(art === 'moebius' ? MOEBIUS : art === 'zylinder' ? ZYLINDER : wuerfleNaht());
+});
+$('#naht-feld').addEventListener('change', e => {
+  const werte = e.target.value.trim().split(/[\s,;]+/).map(Number).map(v => v - 1);
+  if (istPermutation(werte)) { e.target.classList.remove('falsch'); setzeNaht(werte); }
+  else { e.target.classList.add('falsch'); $('#naht-hinweis').textContent = 'Bitte jede Zahl 1–8 genau einmal, z. B. 8 7 6 5 4 3 2 1.'; }
+});
 
 // ── Online-Karte ─────────────────────────────────────────────────────────────
 function zeichneOnline() {
@@ -161,8 +216,8 @@ function zeichneOnline() {
 
 // ── Online: Partie anlegen, beitreten, Züge übernehmen ───────────────────────
 // Stellung aus der Zugliste neu aufbauen (Züge als { v, n, u? }).
-function spieleNach(zuege) {
-  let s = startStellung();
+function spieleNach(zuege, n = MOEBIUS) {
+  let s = startStellung(n);
   const v = [];
   for (const z of zuege) {
     const m = legaleZuege(s).find(x => x.von === z.v && x.nach === z.n);
@@ -178,8 +233,8 @@ function uebernimm(zeile) {
   if (!partie) return;
   const vorher = verlauf.length;
   partie.zeile = zeile;
-  if (zeile.zuege.length !== vorher) {
-    spieleNach(zeile.zuege);
+  if (zeile.zuege.length !== vorher || !gleich(stellung.naht, zeile.naht || MOEBIUS)) {
+    spieleNach(zeile.zuege, zeile.naht || MOEBIUS);
     const l = verlauf.at(-1)?.zug;
     if (verlauf.length > vorher && l) ton(ergebnis(stellung) ? 'ende' : imSchach(stellung) ? 'schach' : l.schlag != null ? 'schlag' : 'zug');
   }
@@ -203,7 +258,7 @@ async function onlineStarten(id) {
     gedreht = partie.farbe === 'b';
     const zeile = await online.lade(id);
     partie.laedt = false;
-    verlauf = []; stellung = startStellung();
+    verlauf = []; stellung = startStellung(zeile.naht || MOEBIUS);
     uebernimm(zeile);
     partie.abmelden = await online.beobachte(partie, uebernimm, da => { if (partie) { partie.gegnerDa = da; zeichneOnline(); } });
   } catch (err) {
@@ -217,7 +272,7 @@ async function onlineErstellen(wahl) {
   const farbe = wahl === 'zufall' ? (Math.random() < 0.5 ? 'w' : 'b') : wahl;
   try {
     await ladeOnline();
-    const p = await online.erstelle(farbe);
+    const p = await online.erstelle(farbe, naht);
     history.replaceState(null, '', `?p=${p.id}`);
     await onlineStarten(p.id);
   } catch (err) {
@@ -229,7 +284,7 @@ function lokalSpielen() {
   partie?.abmelden?.();
   partie = null;
   history.replaceState(null, '', location.pathname);
-  stellung = startStellung(); verlauf = []; auswahl = null; gedreht = false;
+  stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = false;
   zeichne();
 }
 
@@ -306,7 +361,7 @@ addEventListener('pointerup', e => {
 });
 
 // ── Knöpfe ───────────────────────────────────────────────────────────────────
-$('#neu').onclick = () => { stellung = startStellung(); verlauf = []; auswahl = null; zeichne(); };
+$('#neu').onclick = () => { stellung = startStellung(naht); verlauf = []; auswahl = null; zeichne(); };
 $('#zurueck').onclick = () => { const v = verlauf.pop(); if (v) { stellung = v.vorher; auswahl = null; zeichne(); } };
 $('#drehen').onclick = () => { gedreht = !gedreht; zeichne(); };
 $('#geister').onclick = e => { geister = geister ? 0 : 2; e.currentTarget.setAttribute('aria-pressed', String(!!geister)); zeichne(); };

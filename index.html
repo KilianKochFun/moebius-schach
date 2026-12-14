@@ -11,7 +11,7 @@
   <header class="kopf">
     <div>
       <h1>Möbius-Schach</h1>
-      <p class="formel">𝕄 = [0,8] × [0,8] ⁄ (0, y) ∼ (8, 8 − y)</p>
+      <p class="formel" id="formel">𝕄 = [0,8] × [0,8] ⁄ (8, y) ∼ (0, 9 − y)</p>
     </div>
     <p class="status" id="status">Weiß am Zug</p>
   </header>
@@ -36,7 +36,23 @@
         <div id="online-inhalt"></div>
       </section>
 
-      <section class="karte band-karte">
+      <section class="karte naht-karte">
+        <div class="karte-kopf"><h2>Die Naht σ</h2><span class="leise" id="naht-name"></span></div>
+        <p class="leise naht-text">Rechts raus aus h auf Reihe y ⟶ links rein in a auf Reihe σ(y).</p>
+        <div class="naht-bild" id="naht-bild"></div>
+        <div class="naht-eingabe">
+          <label for="naht-feld">σ(1), …, σ(8):</label>
+          <input id="naht-feld" inputmode="numeric" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="knopfreihe" id="naht-knoepfe">
+          <button data-naht="moebius">Möbius</button>
+          <button data-naht="zylinder">Zylinder</button>
+          <button class="haupt" data-naht="wuerfeln">🎲 Würfeln</button>
+        </div>
+        <p class="leise" id="naht-hinweis"></p>
+      </section>
+
+      <section class="karte band-karte" id="band-karte">
         <div class="karte-kopf"><h2>Das Band</h2><span class="leise">ziehen zum Drehen</span></div>
         <div class="band" id="band"></div>
       </section>
@@ -49,10 +65,10 @@
       <section class="karte erklaerung">
         <h2>Wie das Brett verklebt ist</h2>
         <ul>
-          <li><b>Links und rechts</b> sind mit einer Spiegelung verklebt: Wer links aus a3 läuft, kommt rechts auf <b>h6</b> wieder herein. a1 grenzt an h8.</li>
+          <li><b>Links und rechts</b> sind über die Naht σ verklebt, Reihe für Reihe. Beim Möbiusband ist das die Spiegelung σ(y) = 9 − y: Wer links aus a3 läuft, kommt rechts auf <b>h6</b> wieder herein. Mit 🎲 wird σ gewürfelt.</li>
           <li><b>Oben und unten</b> sind Rand, nicht verklebt — also ein Möbiusband, kein Torus und keine Kleinsche Flasche.</li>
-          <li>Langschrittler ziehen geradeaus in der universellen Überlagerung ℤ × {1,…,8} mit T(x, y) = (x + 8, 9 − y). Ein Turm auf leerer Reihe läuft einmal ums Band: eigene und gespiegelte Reihe.</li>
-          <li>Das Band ist <b>nicht orientierbar</b>: Wer über die Naht zieht, steht danach auf dem Kopf. Beim Bauern kehrt das die Zugrichtung um — er wird dann am anderen Rand umgewandelt.</li>
+          <li>Langschrittler ziehen geradeaus in der Überlagerung ℤ × {1,…,8} mit T(x, y) = (x + 8, σ(y)) — so, wie es die Geisterspalten zeigen. Ein Turm auf leerer Reihe läuft ums Band, durch alle Reihen im Zyklus von σ.</li>
+          <li>Beim Möbiusband kippt die <b>Orientierung</b>: Wer über die Naht zieht, steht danach auf dem Kopf. Bei gewürfeltem σ kippt sie, wenn σ an der Landereihe fällt. Ein Bauer auf dem Kopf zieht in die andere Richtung und wird am anderen Rand umgewandelt.</li>
           <li>Das Schachbrettmuster passt über die Naht nicht zusammen: Dort grenzen zwei gleichfarbige Felder aneinander, und ein <b>Läufer wechselt beim Überqueren die Farbe</b> (a1 ist dunkel, h7 hell).</li>
           <li>Die blassen <b>Geisterspalten</b> zeigen, was hinter der Naht liegt; ⤨ in der Partie heißt: Zug über die Naht.</li>
           <li>Achtung schon in der Grundstellung: Ta1 sieht über die Naht h8, Sb1 sieht h7.</li>

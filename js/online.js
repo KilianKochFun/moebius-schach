@@ -21,10 +21,10 @@ const SPEICHER = id => `moebius-schach:${id}`;
 
 const pruefe = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
 
-export async function erstelle(farbe) {
+export async function erstelle(farbe, naht) {
   const sb = await client();
   const id = neuerCode(), token = neuerSchluessel();
-  pruefe(await sb.rpc('schach_neu', { p_id: id, p_token: token, p_farbe: farbe }));
+  pruefe(await sb.rpc('schach_neu', { p_id: id, p_token: token, p_farbe: farbe, p_naht: naht }));
   localStorage.setItem(SPEICHER(id), token);
   return { id, token, farbe };
 }
