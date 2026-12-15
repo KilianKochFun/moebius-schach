@@ -46,6 +46,23 @@
         <div id="ki-inhalt"></div>
       </section>
 
+      <section class="karte start-karte">
+        <div class="karte-kopf"><h2>Startstellung</h2><span class="leise" id="start-nr"></span></div>
+        <div class="start-reihe" id="start-reihe" aria-label="Grundreihe"></div>
+        <p class="leise" id="start-info"></p>
+        <div class="start-filter">
+          <label for="start-x">Bewertung ≤</label>
+          <input id="start-x" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="höchstens so viele Bauern Vorteil">
+          <span class="leise">Bauern</span>
+          <span class="leise start-anzahl" id="start-anzahl"></span>
+        </div>
+        <div class="knopfreihe" id="start-knoepfe">
+          <button class="haupt" data-start="zufall">🎲 Zufällig</button>
+          <button data-start="normal">Normal</button>
+        </div>
+        <div class="start-liste" id="start-liste"></div>
+      </section>
+
       <section class="karte online-karte">
         <div class="karte-kopf"><h2>Online spielen</h2><span class="leise" id="online-status"></span></div>
         <div id="online-inhalt"></div>

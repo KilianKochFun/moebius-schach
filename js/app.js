@@ -2,15 +2,19 @@
 // Umwandlung, Ton, Online-Partien. Die Regeln stehen in regeln.js, das 3D-Band
 // in band3d.js, die Verbindung zu Supabase in online.js.
 
-import { startStellung, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation, MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation, gegner } from './regeln.js';
+import { startStellung, grundreihe, NORMAL, legaleZuege, ziehe, reduziere, xy, feldName, LINIEN, imSchach, koenig, ergebnis, notation, MOEBIUS, ZYLINDER, wuerfleNaht, istPermutation, gegner } from './regeln.js';
 import { ARTEN, klassifiziere, chanceWeiss, endBewertung } from './bewertung.js';
+import { START960 } from './start960.js';
 
 const $ = s => document.querySelector(s);
 const brettEl = $('#brett');
 const bild = f => `figuren/cburnett/${f.c}${f.t.toUpperCase()}.svg`;
 
 let naht = [...MOEBIUS];       // σ für lokale Partien (online: aus der Partie)
-let stellung = startStellung(naht);
+// Chess960-Startstellung für neue Partien (518 = normales Schach)
+let startNr = Number(localStorage.getItem('moebius-schach:start') ?? NORMAL);
+if (!(startNr >= 0 && startNr <= 959)) startNr = NORMAL;
+let stellung = startStellung(naht, startNr);
 let verlauf = [];             // [{ vorher, zug, text }]
 let auswahl = null;           // gewähltes Feld (0…63)
 let gedreht = false;
@@ -97,7 +101,7 @@ function zeichne() {
       if (geister && X === 7) kl.push(gedreht ? 'naht-links' : 'naht-rechts');
       if (letzter && (i === letzter.von || i === letzter.nach)) kl.push('letzter');
       if (i === auswahl) kl.push('gewaehlt');
-      const z = ziele.find(m => m.nach === i);
+      const z = ziele.find(m => m.nach === i) || ziele.find(m => m.rochade && m.ziel === i);
       if (z) { kl.push('ziel'); if (z.schlag != null) kl.push('schlag'); if (z.ueberNaht) kl.push('naht-ziel'); }
       if (i === schachK) kl.push('schach-feld');
       const f = s.brett[i];
@@ -146,6 +150,7 @@ function zeichne() {
   $('#neu').disabled = !!partie || !!analysebrett;
   $('#bewertung').disabled = !!partie && !analyseErlaubt();
   zeichnePartieKarte();
+  zeichneStart();
   zeichneKI();
   zeichneOnline();
   zeichneNaht();
@@ -254,7 +259,7 @@ function setzeNaht(neu) {
   naht = [...neu];
   $('#naht-feld').classList.remove('falsch');
   kiStoppen();
-  stellung = startStellung(naht); verlauf = []; auswahl = null; ansicht = null;
+  stellung = startStellung(naht, startNr); verlauf = []; auswahl = null; ansicht = null;
   zeichne();
   kiZiehen();
 }
@@ -266,6 +271,68 @@ $('#naht-feld').addEventListener('change', e => {
   const werte = e.target.value.trim().split(/[\s,;]+/).map(Number).map(v => v - 1);
   if (istPermutation(werte)) { e.target.classList.remove('falsch'); setzeNaht(werte); }
   else { e.target.classList.add('falsch'); $('#naht-hinweis').textContent = 'Bitte jede Zahl 1–8 genau einmal, z. B. 8 7 6 5 4 3 2 1.'; }
+});
+
+// ── Startstellung (Chess960, bewertet fürs Möbiusband) ───────────────────────
+const FIGURINE = { k: '♔', q: '♕', r: '♖', b: '♗', n: '♘' };
+const pawns = w => `${w > 0 ? '+' : w < 0 ? '−' : '±'}${(Math.abs(w) / 100).toFixed(2).replace('.', ',')}`;
+let startX = Number(localStorage.getItem('moebius-schach:start-x') ?? 0.3);
+if (!(startX >= 0)) startX = 0.3;
+
+function passendeStarts() {
+  return Object.entries(START960).map(([nr, [wert, tiefe]]) => ({ nr: Number(nr), wert, tiefe }))
+    .filter(e => Math.abs(e.wert) <= startX * 100 + 1e-9)
+    .sort((a, b) => Math.abs(a.wert) - Math.abs(b.wert) || a.nr - b.nr);
+}
+
+function zeichneStart() {
+  const sp = spielStellung(), nr = sp.start ?? NORMAL, gesperrt = !!partie || !!analysebrett;
+  $('#start-nr').textContent = nr === NORMAL ? 'normal · Nr. 518' : `Chess960 · Nr. ${nr}`;
+  $('#start-reihe').innerHTML = grundreihe(nr).map(t => `<img src="${bild({ c: 'w', t })}" alt="${t}">`).join('');
+  const b = START960[nr];
+  const moebius = gleich(sp.naht, MOEBIUS);
+  $('#start-info').textContent = (b ? `Bewertung ${pawns(b[0])} (Tiefe ${b[1]}, Weiß am Zug)${moebius ? '' : ' — berechnet fürs Möbiusband'}`
+    : nr === NORMAL ? 'Auf dem Möbiusband klar besser für Weiß: Ta1×h8 über die Naht.' : 'Für diese Stellung gibt es noch keine genaue Bewertung.')
+    + (gesperrt ? (partie && !analysebrett ? ' Online gilt die Startstellung der Partie.' : '') : '');
+  const liste = passendeStarts();
+  $('#start-anzahl').textContent = `${liste.length} von ${Object.keys(START960).length} bewerteten`;
+  $('#start-liste').innerHTML = liste.map(e => `<button data-nr="${e.nr}" aria-pressed="${e.nr === nr}" ${gesperrt ? 'disabled' : ''}>
+      <span class="start-nummer">${e.nr}</span><span class="start-figuren">${grundreihe(e.nr).map(t => FIGURINE[t]).join('')}</span><span class="start-wert">${pawns(e.wert)}</span></button>`).join('')
+    || '<p class="leise">Keine bewertete Stellung so nah an 0 — x größer wählen.</p>';
+  $('#start-knoepfe').querySelectorAll('button').forEach(k => { k.disabled = gesperrt || (k.dataset.start === 'zufall' && !liste.length); });
+  $('#start-x').disabled = false;
+}
+
+function setzeStart(nr) {
+  if (partie || analysebrett) return;
+  if (verlauf.length && !confirm('Neue Startstellung — die laufende Partie wird neu gestartet. Weiter?')) return;
+  startNr = nr;
+  localStorage.setItem('moebius-schach:start', nr);
+  kiStoppen(); if (ki) ki.pause = false; kiInfo = '';
+  stellung = startStellung(naht, startNr); verlauf = []; auswahl = null; ansicht = null;
+  zeichne();
+  kiZiehen();
+}
+
+$('#start-x').value = String(startX).replace('.', ',');
+$('#start-x').addEventListener('input', e => {
+  const x = Number(e.target.value.trim().replace(',', '.'));
+  e.target.classList.toggle('falsch', !(x >= 0));
+  if (x >= 0) { startX = x; localStorage.setItem('moebius-schach:start-x', x); zeichneStart(); }
+});
+$('#start-knoepfe').addEventListener('click', e => {
+  const art = e.target.closest('[data-start]')?.dataset.start;
+  if (art === 'normal') setzeStart(NORMAL);
+  if (art === 'zufall') {
+    const aktuell = spielStellung().start ?? NORMAL;
+    const liste = passendeStarts().filter(x => x.nr !== aktuell);
+    const wahl = liste.length ? liste : passendeStarts();
+    if (wahl.length) setzeStart(wahl[Math.floor(Math.random() * wahl.length)].nr);
+  }
+});
+$('#start-liste').addEventListener('click', e => {
+  const k = e.target.closest('[data-nr]');
+  if (k) setzeStart(Number(k.dataset.nr));
 });
 
 // ── Gegen den Computer (engine.js, im Hintergrund über engine-worker.js) ─────
@@ -317,7 +384,7 @@ function kiStarten(wahl) {
   analysebrett = null; ansicht = null;
   ki = { farbe: wahl === 'beide' ? 'beide' : gegner(wahl), pause: false };
   kiInfo = '';
-  stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = wahl === 'b';
+  stellung = startStellung(naht, startNr); verlauf = []; auswahl = null; gedreht = wahl === 'b';
   zeichne();
   kiZiehen();
 }
@@ -681,11 +748,13 @@ async function zurueckBitten() {
 
 // ── Online: Partie anlegen, beitreten, Züge übernehmen ───────────────────────
 // Stellung aus der Zugliste neu aufbauen (Züge als { v, n, u? }).
-function spieleNach(zuege, n = MOEBIUS) {
-  let s = startStellung(n);
+function spieleNach(zuege, n = MOEBIUS, start = NORMAL) {
+  let s = startStellung(n, start);
   const v = [];
   for (const z of zuege) {
-    const m = legaleZuege(s).find(x => x.von === z.v && x.nach === z.n);
+    // Rochade steht als „König auf Turmfeld“; alte Partien haben noch das Königsziel (g/c)
+    const l = legaleZuege(s);
+    const m = l.find(x => x.von === z.v && x.nach === z.n) || l.find(x => x.von === z.v && x.ziel === z.n);
     if (!m) break;
     const um = z.u || 'q';
     v.push({ vorher: s, zug: m, text: notation(s, m, um) });
@@ -703,8 +772,8 @@ function uebernimm(zeile) {
   if (zr && !zr.abgelehnt && zr.von !== partie.farbe && partie.farbe && JSON.stringify(zr) !== JSON.stringify(alt?.zuruecknahme)) ton('schach');
   if (analysebrett) { analysebrett.neu = zeile; zeichneOnline(); return; }
   const vorher = verlauf.length;
-  if (zeile.zuege.length !== vorher || !gleich(stellung.naht, zeile.naht || MOEBIUS)) {
-    spieleNach(zeile.zuege, zeile.naht || MOEBIUS);
+  if (zeile.zuege.length !== vorher || !gleich(stellung.naht, zeile.naht || MOEBIUS) || stellung.start !== (zeile.start ?? NORMAL)) {
+    spieleNach(zeile.zuege, zeile.naht || MOEBIUS, zeile.start ?? NORMAL);
     const l = verlauf.at(-1)?.zug;
     if (verlauf.length > vorher && l) ton(ergebnis(stellung) ? 'ende' : imSchach(stellung) ? 'schach' : l.schlag != null ? 'schlag' : 'zug');
     if (ansicht != null && ansicht >= verlauf.length) ansicht = null;   // nach einer Zurücknahme
@@ -730,7 +799,7 @@ async function onlineStarten(id) {
     gedreht = partie.farbe === 'b';
     const zeile = await online.lade(id);
     partie.laedt = false;
-    verlauf = []; stellung = startStellung(zeile.naht || MOEBIUS);
+    verlauf = []; stellung = startStellung(zeile.naht || MOEBIUS, zeile.start ?? NORMAL);
     uebernimm(zeile);
     partie.abmelden = await online.beobachte(partie, uebernimm, da => { if (partie) { partie.gegnerDa = da; zeichneOnline(); } });
   } catch (err) {
@@ -744,7 +813,7 @@ async function onlineErstellen(wahl) {
   const farbe = wahl === 'zufall' ? (Math.random() < 0.5 ? 'w' : 'b') : wahl;
   try {
     await ladeOnline();
-    const p = await online.erstelle(farbe, naht);
+    const p = await online.erstelle(farbe, naht, startNr);
     history.replaceState(null, '', `?p=${p.id}`);
     await onlineStarten(p.id);
   } catch (err) {
@@ -756,7 +825,7 @@ function lokalSpielen() {
   partie?.abmelden?.();
   partie = null; analysebrett = null; ansicht = null;
   history.replaceState(null, '', location.pathname);
-  stellung = startStellung(naht); verlauf = []; auswahl = null; gedreht = false;
+  stellung = startStellung(naht, startNr); verlauf = []; auswahl = null; gedreht = false;
   zeichne();
 }
 
@@ -814,7 +883,8 @@ function waehle(i) {
   if (!amBrettZiehen()) return;
   const s = angezeigt();
   if (auswahl != null) {
-    const zug = legaleZuege(s, auswahl).find(m => m.nach === i);
+    const l = legaleZuege(s, auswahl);
+    const zug = l.find(m => m.nach === i) || l.find(m => m.rochade && m.ziel === i);
     if (zug) return zugAmBrett(zug);
   }
   const f = s.brett[i];
@@ -854,7 +924,7 @@ addEventListener('pointerup', e => {
 });
 
 // ── Knöpfe ───────────────────────────────────────────────────────────────────
-$('#neu').onclick = () => { kiStoppen(); if (ki) ki.pause = false; kiInfo = ''; stellung = startStellung(naht); verlauf = []; auswahl = null; ansicht = null; zeichne(); kiZiehen(); };
+$('#neu').onclick = () => { kiStoppen(); if (ki) ki.pause = false; kiInfo = ''; stellung = startStellung(naht, startNr); verlauf = []; auswahl = null; ansicht = null; zeichne(); kiZiehen(); };
 $('#zurueck').onclick = () => {
   if (partie && !analysebrett) { if (zurueckBittenMoeglich()) zurueckBitten(); return; }   // online: Gegner fragen
   kiStoppen();

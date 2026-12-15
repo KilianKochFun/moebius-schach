@@ -44,6 +44,20 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
 - `test/engine.test.mjs` vergleicht die Engine auf Zufallspartien (Möbius, Zylinder, gewürfelt)
   Zug für Zug mit `js/regeln.js`: gleiche legale Züge, gleiches Schach, gleiche Stellung danach.
 
+## Startstellung (Chess960)
+- Karte „Startstellung“: normale Grundreihe oder eine der 960 Chess960-Stellungen (Nummer nach
+  Scharnagl, 518 = normal; Schwarz spiegelbildlich). „Bewertung ≤ x“ filtert die bewerteten
+  Stellungen, 🎲 nimmt eine zufällige davon, oder man klickt eine aus der Liste. Online speichert die
+  Partie ihre Startstellung (Spalte `start`), beide spielen dieselbe.
+- Bewertungen (`js/start960.js`) von der eigenen Engine auf dem Möbiusband, Weiß am Zug. Auf dem
+  normalen Brett ist Weiß klar besser (Ta1×h8 über die Naht); keine der 960 ist besser für Schwarz,
+  125 sind sogar Matt für Weiß. Am nächsten an 0 (+0,10 bei Tiefe 20): Nr. 482 BQRNKBNR,
+  194 BQNRKBNR, 465 BRNBNKRQ, 826 RKNQBBRN.
+- Rochade nach Chess960-Regeln: König nach g/c, Turm nach f/d; alle Felder dazwischen frei, König
+  nicht im Schach und nicht über angegriffene Felder. Eingabe: König auf den eigenen Turm ziehen
+  (oder aufs Zielfeld, wenn dort kein normaler Königszug hinführt). Auf dem Möbiusband scheitert
+  die Rochade oft an Angriffen über die Naht.
+
 ## Rückblick und Analysebrett
 - ← / → (oder ◀ ▶ unter der Zugliste, oder ein Klick auf einen Zug) zeigt frühere Stellungen,
   ↑/Pos1 die Grundstellung, ↓/Ende die aktuelle. Die Partie läuft dabei weiter.

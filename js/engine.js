@@ -191,14 +191,20 @@ function erzeuge(p, nurSchlag) {
 }
 
 // Rochade wie in regeln.js: König und Turm unbewegt, Felder frei, nicht durch Schach.
+// Chess960-Rochade wie in regeln.js; als Zug „König auf das Feld des eigenen Turms“.
 function rochaden(p, sq, n) {
-  const Bd = BRETT[p], O = ORI[p], M = BEW[p], s = SEITE[p], f = s ^ SW, b = s ? 56 : 0;
-  if (sq !== b + 4 || angegriffen(Bd, O, sq, f)) return n;
-  const turm = x => Bd[b + x] === (R | s) && !M[b + x];
-  if (turm(7) && !Bd[b + 5] && !Bd[b + 6] && !angegriffen(Bd, O, b + 5, f) && !angegriffen(Bd, O, b + 6, f))
-    ZUEGE[n++] = sq | (b + 6) << 6 | RO_K << 12;
-  if (turm(0) && !Bd[b + 1] && !Bd[b + 2] && !Bd[b + 3] && !angegriffen(Bd, O, b + 2, f) && !angegriffen(Bd, O, b + 3, f))
-    ZUEGE[n++] = sq | (b + 2) << 6 | RO_D << 12;
+  const Bd = BRETT[p], O = ORI[p], M = BEW[p], s = SEITE[p], f = s ^ SW, b = s ? 56 : 0, kx = sq - b;
+  if (kx < 0 || kx > 7 || angegriffen(Bd, O, sq, f)) return n;
+  for (let lang = 0; lang < 2; lang++) {
+    const schritt = lang ? -1 : 1, kz = lang ? 2 : 6, tz = lang ? 3 : 5;
+    let rx = kx + schritt;
+    while (rx >= 0 && rx <= 7 && !Bd[b + rx]) rx += schritt;
+    if (rx < 0 || rx > 7 || Bd[b + rx] !== (R | s) || M[b + rx]) continue;
+    let ok = true;
+    for (let x = Math.min(kx, kz, rx, tz), hi = Math.max(kx, kz, rx, tz); x <= hi && ok; x++) if (x !== kx && x !== rx && Bd[b + x]) ok = false;
+    for (let x = Math.min(kx, kz), hi = Math.max(kx, kz); x <= hi && ok; x++) if (angegriffen(Bd, O, b + x, f)) ok = false;
+    if (ok) ZUEGE[n++] = sq | (b + rx) << 6 | (lang ? RO_D : RO_K) << 12;
+  }
   return n;
 }
 
@@ -209,6 +215,20 @@ function mache(p, m) {
   const von = m & 63, nach = (m >> 6) & 63, fl = m >> 12, s = SEITE[p];
   let h1 = H1[p] ^ ZS1, h2 = H2[p] ^ ZS2, k;
   if (EPF[p] >= 0) { h1 ^= ZEP1[EPF[p]]; h2 ^= ZEP2[EPF[p]]; }
+  if (fl & (RO_K | RO_D)) {
+    // Rochade: erst König und Turm wegnehmen, dann auf g/f bzw. c/d stellen
+    const b = von & 56, kz = b + (fl & RO_K ? 6 : 2), tz = b + (fl & RO_K ? 5 : 3), kc = Bd[von], rc = Bd[nach];
+    k = zi(kc, 1, M[von]) + von; h1 ^= Z1[k]; h2 ^= Z2[k];
+    k = zi(rc, 1, M[nach]) + nach; h1 ^= Z1[k]; h2 ^= Z2[k];
+    Bd[von] = 0; M[von] = 0; Bd[nach] = 0; M[nach] = 0;
+    Bd[kz] = kc; M[kz] = 1; O[kz] = 1; Bd[tz] = rc; M[tz] = 1; O[tz] = 1;
+    k = zi(kc, 1, 1) + kz; h1 ^= Z1[k]; h2 ^= Z2[k];
+    k = zi(rc, 1, 1) + tz; h1 ^= Z1[k]; h2 ^= Z2[k];
+    EPF[q] = -1; EPO[q] = -1; SEITE[q] = s ^ SW; HZ[q] = HZ[p] + 1;
+    KP[q * 2] = KP[p * 2]; KP[q * 2 + 1] = KP[p * 2 + 1]; KP[q * 2 + (s >> 3)] = kz;
+    H1[q] = h1; H2[q] = h2;
+    return;
+  }
   const c = Bd[von], t = c & 7, oAlt = O[von];
   k = zi(c, oAlt, M[von]) + von; h1 ^= Z1[k]; h2 ^= Z2[k];
   const schlag = fl & EP ? EPO[p] : Bd[nach] ? nach : -1;
@@ -221,12 +241,6 @@ function mache(p, m) {
   if (t === P) { no = fl & KIPPT ? -oAlt : oAlt; if (fl & UMW) { nc = (c & SW) | Q; no = 1; } }
   Bd[nach] = nc; O[nach] = no; M[nach] = 1;
   k = zi(nc, no, 1) + nach; h1 ^= Z1[k]; h2 ^= Z2[k];
-  if (fl & (RO_K | RO_D)) {
-    const b = von & 56, rv = b + (fl & RO_K ? 7 : 0), rn = b + (fl & RO_K ? 5 : 3), rc = Bd[rv];
-    k = zi(rc, 1, 0) + rv; h1 ^= Z1[k]; h2 ^= Z2[k];
-    Bd[rv] = 0; M[rv] = 0; Bd[rn] = rc; M[rn] = 1; O[rn] = 1;
-    k = zi(rc, 1, 1) + rn; h1 ^= Z1[k]; h2 ^= Z2[k];
-  }
   if (fl & DOPPEL) {
     const e = G.bauerVor[(s ? -oAlt : oAlt) > 0 ? 0 : 1][von];
     EPF[q] = e; EPO[q] = nach; h1 ^= ZEP1[e]; h2 ^= ZEP2[e];
@@ -369,7 +383,7 @@ function ordne(p, n, ttM) {
     const m = ZUEGE[j], von = m & 63, nach = (m >> 6) & 63, fl = m >> 12;
     let w;
     if (m === ttM) w = 1 << 30;
-    else if (Bd[nach] || fl & EP) w = 100000000 + (fl & EP ? 100 : WERT[Bd[nach] & 7]) * 16 - (Bd[von] & 7);
+    else if ((Bd[nach] && !(fl & (RO_K | RO_D))) || fl & EP) w = 100000000 + (fl & EP ? 100 : WERT[Bd[nach] & 7]) * 16 - (Bd[von] & 7);
     else if (fl & UMW) w = 90000000;
     else if (m === KILLER[p * 2]) w = 80000000;
     else if (m === KILLER[p * 2 + 1]) w = 70000000;
@@ -464,7 +478,7 @@ function suche(p, tiefe, alpha, beta, nullOk) {
   for (let j = a; j < a + n; j++) {
     const m = naechster(a, j, a + n), nach = (m >> 6) & 63, fl = m >> 12;
     if (p === 0 && m === ausschluss) continue;
-    const ruhig = !Bd[nach] && !(fl & (EP | UMW));
+    const ruhig = (!Bd[nach] || fl & (RO_K | RO_D)) && !(fl & (EP | UMW));   // Rochade „schlägt“ den eigenen Turm nur zum Schein
     mache(p, m);
     if (illegal(p + 1)) continue;
     legal++;

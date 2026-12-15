@@ -181,3 +181,21 @@ button.haupt:hover { background: #ebc272; }
 .brett-rahmen.rueckblick { border-color: #6b5a33; box-shadow: 0 0 0 2px rgba(224,179,90,.35), 0 20px 60px rgba(0,0,0,.45); }
 .brett-rahmen.analyse { border-color: #3d5a7a; box-shadow: 0 0 0 2px rgba(92,139,176,.55), 0 20px 60px rgba(0,0,0,.45); }
 .anfrage { border: 1px solid var(--akzent); border-radius: 12px; padding: 10px 12px; background: rgba(224,179,90,.08); display: grid; gap: 8px; }
+
+/* Startstellung (Chess960) */
+.start-reihe { display: flex; gap: 2px; margin: 2px 0 6px; }
+.start-reihe img { width: 34px; height: 34px; background: var(--hell); border-radius: 4px; }
+.start-reihe img:nth-child(even) { background: var(--dunkel); }
+.start-karte > p { margin: 0 0 8px; }
+.start-filter { display: flex; align-items: center; gap: 8px; margin: 4px 0 10px; flex-wrap: wrap; }
+.start-filter label { color: var(--leise); font-size: .9rem; }
+.start-filter input { width: 4.5em; font: inherit; color: var(--text); background: var(--karte2); border: 1px solid var(--rand); border-radius: 10px; padding: 6px 8px; text-align: right; }
+.start-filter input.falsch { border-color: var(--schach); }
+.start-anzahl { margin-left: auto; }
+.start-liste { display: grid; gap: 4px; max-height: 210px; overflow-y: auto; margin-top: 10px; }
+.start-liste button { display: grid; grid-template-columns: 3em 1fr auto; align-items: center; gap: 8px; padding: 5px 10px; text-align: left; }
+.start-liste button[aria-pressed="false"] { opacity: 1; }
+.start-liste button[aria-pressed="true"] { border-color: var(--akzent); background: rgba(224,179,90,.14); }
+.start-nummer { color: var(--leise); font-variant-numeric: tabular-nums; }
+.start-figuren { font-size: 1.25rem; letter-spacing: .05em; }
+.start-wert { font-variant-numeric: tabular-nums; color: #9fd36a; }

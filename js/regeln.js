@@ -60,16 +60,34 @@ export function reduziere(X, Y, naht = MOEBIUS) {
 
 const fig = (t, c) => ({ t, c, o: 1, bewegt: false });
 
-export function startStellung(naht = MOEBIUS) {
+// Chess960: Grundreihe Nr. 0 … 959 nach Scharnagl (518 = normales Schach
+// RNBQKBNR). Läufer auf verschiedenfarbigen Feldern, König zwischen den Türmen.
+export const NORMAL = 518;
+const SPRINGER_LAGE = ['11000', '10100', '10010', '10001', '01100', '01010', '01001', '00110', '00101', '00011'];
+export function grundreihe(nr = NORMAL) {
+  const r = Array(8).fill(null);
+  let n = nr;
+  r[2 * (n % 4) + 1] = 'b'; n = Math.floor(n / 4);     // Läufer auf b, d, f oder h
+  r[2 * (n % 4)] = 'b'; n = Math.floor(n / 4);         // Läufer auf a, c, e oder g
+  const frei = () => r.map((f, i) => (f ? -1 : i)).filter(i => i >= 0);
+  r[frei()[n % 6]] = 'q'; n = Math.floor(n / 6);
+  const f5 = frei();
+  [...SPRINGER_LAGE[n]].forEach((c, i) => { if (c === '1') r[f5[i]] = 'n'; });
+  const [a, b, c] = frei();
+  r[a] = 'r'; r[b] = 'k'; r[c] = 'r';
+  return r;
+}
+
+export function startStellung(naht = MOEBIUS, nr = NORMAL) {
   const brett = Array(64).fill(null);
-  const reihe = ['r', 'n', 'b', 'q', 'k', 'b', 'n', 'r'];
+  const reihe = grundreihe(nr);
   for (let x = 0; x < 8; x++) {
     brett[idx(x, 0)] = fig(reihe[x], 'w');
     brett[idx(x, 1)] = fig('p', 'w');
     brett[idx(x, 6)] = fig('p', 'b');
     brett[idx(x, 7)] = fig(reihe[x], 'b');
   }
-  return { brett, amZug: 'w', ep: null, halbzuege: 0, zugNr: 1, naht: [...naht] };
+  return { brett, amZug: 'w', ep: null, halbzuege: 0, zugNr: 1, naht: [...naht], start: nr };
 }
 
 export const kopie = s => ({ ...s, naht: [...s.naht], brett: s.brett.map(f => (f ? { ...f } : null)), ep: s.ep ? { ...s.ep } : null });
@@ -82,6 +100,8 @@ const RICHTUNGEN = { b: SCHRAEG, r: GERADE, q: [...GERADE, ...SCHRAEG] };
 // Ein Zug: { von, nach, gespiegelt, ueberNaht, dx, dy (Verschiebung in der
 //            Überlagerung, für Pfeile), schlag (Feld der geschlagenen Figur),
 //            umwandlung, rochade: 'k'|'q', doppel, ep }
+// Rochade: nach = Feld des Turms („König schlägt eigenen Turm“, eindeutig auch
+// in Chess960), ziel = Zielfeld des Königs (g bzw. c).
 function pseudoZuege(s, von, nurAngriffe = false) {
   const f = s.brett[von];
   if (!f) return [];
@@ -145,18 +165,31 @@ function pseudoZuege(s, von, nurAngriffe = false) {
   return z;
 }
 
-// Rochade wie gewohnt (König und Turm unbewegt, Felder frei, nicht durch Schach).
+// Rochade nach Chess960-Regeln (im normalen Schach dieselbe wie immer): König und
+// Turm unbewegt auf der Grundreihe; kurz: König nach g, Turm nach f; lang: König
+// nach c, Turm nach d. Alle Felder zwischen Start und Ziel von König und Turm
+// sind frei (bis auf die beiden selbst), der König steht nicht im Schach und
+// zieht über kein angegriffenes Feld.
 function rochaden(s, von) {
   const k = s.brett[von];
   if (k.bewegt || k.o !== 1) return [];
-  const y = k.c === 'w' ? 0 : 7;
-  if (von !== idx(4, y) || angegriffen(s, von, gegner(k.c))) return [];
+  const y = k.c === 'w' ? 0 : 7, [kx, ky] = xy(von);
+  if (ky !== y || angegriffen(s, von, gegner(k.c))) return [];
   const z = [];
-  const turm = x => { const t = s.brett[idx(x, y)]; return t && t.t === 'r' && t.c === k.c && !t.bewegt; };
-  const frei = xs => xs.every(x => !s.brett[idx(x, y)]);
-  const sicher = xs => xs.every(x => !angegriffen(s, idx(x, y), gegner(k.c)));
-  if (turm(7) && frei([5, 6]) && sicher([5, 6])) z.push({ von, nach: idx(6, y), gespiegelt: false, dx: 2, dy: 0, rochade: 'k' });
-  if (turm(0) && frei([1, 2, 3]) && sicher([2, 3])) z.push({ von, nach: idx(2, y), gespiegelt: false, dx: -2, dy: 0, rochade: 'q' });
+  for (const [art, schritt, kz, tz] of [['k', 1, 6, 5], ['q', -1, 2, 3]]) {
+    // der erste Stein in dieser Richtung muss der eigene, unbewegte Turm sein
+    let rx = kx + schritt;
+    while (rx >= 0 && rx <= 7 && !s.brett[idx(rx, y)]) rx += schritt;
+    const t = rx >= 0 && rx <= 7 ? s.brett[idx(rx, y)] : null;
+    if (!t || t.t !== 'r' || t.c !== k.c || t.bewegt) continue;
+    const lo = Math.min(kx, kz, rx, tz), hi = Math.max(kx, kz, rx, tz);
+    let frei = true;
+    for (let x = lo; x <= hi; x++) if (x !== kx && x !== rx && s.brett[idx(x, y)]) frei = false;
+    if (!frei) continue;
+    let sicher = true;
+    for (let x = Math.min(kx, kz); x <= Math.max(kx, kz); x++) if (angegriffen(s, idx(x, y), gegner(k.c))) sicher = false;
+    if (sicher) z.push({ von, nach: idx(rx, y), ziel: idx(kz, y), turm: idx(rx, y), gespiegelt: false, dx: rx - kx, dy: 0, rochade: art });
+  }
   return z;
 }
 
@@ -178,6 +211,18 @@ export const imSchach = (s, c = s.amZug) => angegriffen(s, koenig(s, c), gegner(
 export function ziehe(s0, zug, umwandlungIn = 'q') {
   const s = kopie(s0);
   const f = s.brett[zug.von];
+  if (zug.rochade) {
+    // erst beide wegnehmen (in Chess960 können sich Start- und Zielfelder überschneiden)
+    const y = xy(zug.von)[1], t = s.brett[zug.turm];
+    s.brett[zug.von] = null; s.brett[zug.turm] = null;
+    s.brett[zug.ziel] = f; s.brett[idx(zug.rochade === 'k' ? 5 : 3, y)] = t;
+    f.bewegt = true; t.bewegt = true;
+    s.ep = null;
+    s.halbzuege++;
+    if (s.amZug === 'b') s.zugNr++;
+    s.amZug = gegner(s.amZug);
+    return s;
+  }
   const bauer = f.t === 'p';                             // vor der Umwandlung merken (50-Züge-Regel)
   const schlug = zug.schlag != null ? s.brett[zug.schlag] : null;
   if (zug.schlag != null) s.brett[zug.schlag] = null;
@@ -186,12 +231,6 @@ export function ziehe(s0, zug, umwandlungIn = 'q') {
   if (zug.gespiegelt) f.o = -f.o;
   if (zug.umwandlung) f.t = umwandlungIn;
   s.brett[zug.nach] = f;
-  if (zug.rochade) {
-    const y = xy(zug.von)[1];
-    const [vx, nx] = zug.rochade === 'k' ? [7, 5] : [0, 3];
-    const t = s.brett[idx(vx, y)];
-    s.brett[idx(vx, y)] = null; t.bewegt = true; s.brett[idx(nx, y)] = t;
-  }
   s.ep = zug.doppel != null ? { feld: zug.doppel, opfer: zug.nach } : null;
   s.halbzuege = bauer || schlug ? 0 : s.halbzuege + 1;
   if (s.amZug === 'b') s.zugNr++;

@@ -146,3 +146,41 @@ test('Würfeln gibt immer eine Permutation; die Stellung merkt sich ihre Naht', 
   assert.deepEqual(t.naht, [1, 0, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(startStellung().naht, MOEBIUS);
 });
+
+test('Chess960: Nr. 518 ist die normale Grundstellung, alle 960 gültig (Läufer verschiedenfarbig, König zwischen den Türmen)', async () => {
+  const { grundreihe } = await import('../js/regeln.js');
+  assert.equal(grundreihe(518).join(''), 'rnbqkbnr');
+  assert.equal(grundreihe(0).join(''), 'bbqnnrkr');
+  const alle = new Set();
+  for (let n = 0; n < 960; n++) {
+    const r = grundreihe(n), s = r.join('');
+    alle.add(s);
+    const l = [...s.matchAll(/b/g)].map(m => m.index), t = [...s.matchAll(/r/g)].map(m => m.index), k = s.indexOf('k');
+    assert.equal(l.length, 2); assert.notEqual(l[0] % 2, l[1] % 2);
+    assert.ok(t[0] < k && k < t[1], s);
+  }
+  assert.equal(alle.size, 960);
+});
+
+test('Chess960-Rochade: König nach g/c, Turm nach f/d — auch wenn sich die Felder überschneiden', () => {
+  const rochiere = (s, art) => ziehe(s, legaleZuege(s).find(z => z.rochade === art));
+  const was = (s, feld) => { const f = s.brett[idx('abcdefgh'.indexOf(feld[0]), Number(feld[1]) - 1)]; return f ? f.t : '-'; };
+  // König b1, Türme a1 und h1: beide Rochaden
+  let s = leer(['b1', 'k', 'w', { bewegt: false }], ['a1', 'r', 'w', { bewegt: false }], ['h1', 'r', 'w', { bewegt: false }], ['e8', 'k', 'b']);
+  assert.deepEqual(legaleZuege(s).filter(z => z.rochade).map(z => z.rochade).sort(), ['k', 'q']);
+  let t = rochiere(s, 'q');
+  assert.deepEqual(['a1', 'b1', 'c1', 'd1'].map(f => was(t, f)), ['-', '-', 'k', 'r']);
+  t = rochiere(s, 'k');
+  assert.deepEqual(['f1', 'g1', 'h1'].map(f => was(t, f)), ['r', 'k', '-']);
+  // König f1, Turm g1: kurz tauschen beide die Plätze
+  s = leer(['f1', 'k', 'w', { bewegt: false }], ['g1', 'r', 'w', { bewegt: false }], ['e8', 'k', 'b']);
+  t = rochiere(s, 'k');
+  assert.deepEqual(['f1', 'g1'].map(f => was(t, f)), ['r', 'k']);
+  // König g1, Turm h1, f1 besetzt: keine kurze Rochade
+  s = leer(['g1', 'k', 'w', { bewegt: false }], ['h1', 'r', 'w', { bewegt: false }], ['f1', 'n', 'w'], ['e8', 'k', 'b']);
+  assert.ok(!legaleZuege(s).some(z => z.rochade));
+  // Rochade wird als „König auf den eigenen Turm“ angegeben, ziel = Königsfeld
+  s = leer(['e1', 'k', 'w', { bewegt: false }], ['h1', 'r', 'w', { bewegt: false }], ['e8', 'k', 'b']);
+  const r = legaleZuege(s).find(z => z.rochade);
+  assert.equal(feldName(r.nach), 'h1'); assert.equal(feldName(r.ziel), 'g1');
+});

@@ -73,6 +73,22 @@ test('Engine = Regeln bei Rochaden (König und Türme unbewegt, ein paar Figuren
   assert.ok(zaehler.rochade > 20, JSON.stringify(zaehler));
 });
 
+test('Engine = Regeln bei Chess960-Rochaden (zufällige Grundreihen, ausgedünnt)', () => {
+  const z = zufall(9);
+  const zaehler = { stellungen: 0, umwandlung: 0, ep: 0, rochade: 0, gekippt: 0 };
+  for (const naht of [MOEBIUS, ZYLINDER, wuerfleNaht(z)]) {
+    for (let k = 0; k < 80; k++) {
+      const s = startStellung(naht, Math.floor(z() * 960));
+      // Läufer, Springer, Dame und einige Bauern weg, damit Rochaden möglich werden
+      s.brett = s.brett.map(f => (f && 'nbq'.includes(f.t) && z() < 0.8) || (f?.t === 'p' && z() < 0.5) ? null : f);
+      s.amZug = z() < 0.5 ? 'w' : 'b';
+      if (imSchach({ ...s, amZug: s.amZug === 'w' ? 'b' : 'w' })) continue;
+      pruefe(s, zaehler, `(960-Stellung ${k}, Nr. ${s.start})`);
+    }
+  }
+  assert.ok(zaehler.rochade > 30, JSON.stringify(zaehler));
+});
+
 test('Engine = Regeln auf Zylinder und gewürfelten Nähten', () => {
   vergleiche(ZYLINDER, 4, 2);
   const z = zufall(7);
