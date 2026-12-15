@@ -193,9 +193,10 @@ button.haupt:hover { background: #ebc272; }
 .start-filter input.falsch { border-color: var(--schach); }
 .start-anzahl { margin-left: auto; }
 .start-liste { display: grid; gap: 4px; max-height: 210px; overflow-y: auto; margin-top: 10px; }
-.start-liste button { display: grid; grid-template-columns: 3em 1fr auto; align-items: center; gap: 8px; padding: 5px 10px; text-align: left; }
+.start-liste button { display: grid; grid-template-columns: 3em 1fr auto 2.4em; align-items: center; gap: 8px; padding: 5px 10px; text-align: left; }
 .start-liste button[aria-pressed="false"] { opacity: 1; }
 .start-liste button[aria-pressed="true"] { border-color: var(--akzent); background: rgba(224,179,90,.14); }
 .start-nummer { color: var(--leise); font-variant-numeric: tabular-nums; }
 .start-figuren { font-size: 1.25rem; letter-spacing: .05em; }
 .start-wert { font-variant-numeric: tabular-nums; color: #9fd36a; }
+.start-tiefe { color: var(--leise); font-size: .75rem; text-align: right; }

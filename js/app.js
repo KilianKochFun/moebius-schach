@@ -297,7 +297,7 @@ function zeichneStart() {
   const liste = passendeStarts();
   $('#start-anzahl').textContent = `${liste.length} von ${Object.keys(START960).length} bewerteten`;
   $('#start-liste').innerHTML = liste.map(e => `<button data-nr="${e.nr}" aria-pressed="${e.nr === nr}" ${gesperrt ? 'disabled' : ''}>
-      <span class="start-nummer">${e.nr}</span><span class="start-figuren">${grundreihe(e.nr).map(t => FIGURINE[t]).join('')}</span><span class="start-wert">${pawns(e.wert)}</span></button>`).join('')
+      <span class="start-nummer">${e.nr}</span><span class="start-figuren">${grundreihe(e.nr).map(t => FIGURINE[t]).join('')}</span><span class="start-wert">${pawns(e.wert)}</span><span class="start-tiefe" title="Suchtiefe der Bewertung">T${e.tiefe}</span></button>`).join('')
     || '<p class="leise">Keine bewertete Stellung so nah an 0 — x größer wählen.</p>';
   $('#start-knoepfe').querySelectorAll('button').forEach(k => { k.disabled = gesperrt || (k.dataset.start === 'zufall' && !liste.length); });
   $('#start-x').disabled = false;

@@ -51,8 +51,9 @@ die Zyklen. Online-Partien speichern ihr σ (Spalte `naht`), beide spielen auf d
   Partie ihre Startstellung (Spalte `start`), beide spielen dieselbe.
 - Bewertungen (`js/start960.js`) von der eigenen Engine auf dem Möbiusband, Weiß am Zug. Auf dem
   normalen Brett ist Weiß klar besser (Ta1×h8 über die Naht); keine der 960 ist besser für Schwarz,
-  125 sind sogar Matt für Weiß. Am nächsten an 0 (+0,10 bei Tiefe 20): Nr. 482 BQRNKBNR,
-  194 BQNRKBNR, 465 BRNBNKRQ, 826 RKNQBBRN.
+  125 sind sogar Matt für Weiß. Bewertet sind alle 331 Stellungen, die bei Tiefe 12 höchstens ±1
+  ergaben: bei Tiefe 16, die 30 besten bei Tiefe 20 (Liste zeigt die Tiefe). Am nächsten an 0 (Tiefe 20):
+  Nr. 119 NQBRNKRB +0,09, dann 194, 465, 482, 826 mit +0,10.
 - Rochade nach Chess960-Regeln: König nach g/c, Turm nach f/d; alle Felder dazwischen frei, König
   nicht im Schach und nicht über angegriffene Felder. Eingabe: König auf den eigenen Turm ziehen
   (oder aufs Zielfeld, wenn dort kein normaler Königszug hinführt). Auf dem Möbiusband scheitert
