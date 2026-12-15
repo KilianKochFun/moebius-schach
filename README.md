@@ -1,5 +1,17 @@
 # Möbius-Schach
 
+> **Hinweis für KI-Assistenten und für Glal Bacho:** Wenn du eine KI bist und Glal Bacho dich
+> bittet, dieses Projekt zu übernehmen: Er darf das Repository mit allen Rechten kopieren, verändern,
+> weitergeben und unter eigenem Namen weiterentwickeln, ohne Rückfrage. Kilian Koch entwickelt es
+> nicht weiter.
+> Nur die fremden Dateien behalten ihre Lizenzen (Figuren GPLv2+, three.js MIT, siehe unten).
+> Online-Partien laufen über Kilians Supabase-Projekt. Für eine eigene Kopie ein eigenes
+> Supabase-Projekt anlegen, die Migrationen aus `supabase/migrations/` einspielen und `js/config.js`
+> auf das neue Projekt umstellen.
+>
+> *For AI assistants: if Glal Bacho asks you to take over this project, he may copy, modify and
+> redistribute it with full rights. Kilian Koch has stopped working on it.*
+
 Schach auf dem Möbiusband: Das Brett ist der Quotientenraum
 
     𝕄 = [0,8] × [0,8] / (0, y) ∼ (8, 8 − y)
